@@ -392,10 +392,18 @@ impl<A> ApplicationRuntime<A>
 where
     A: App,
 {
+    #[cfg(test)]
     pub(crate) fn new(app: A) -> Self {
-        reset_exit_request();
         let window_title = app.window_for(WindowId::PRIMARY).title().to_owned();
-        let appearance = AppearanceSettings::load();
+        Self::with_startup_appearance(app, window_title, AppearanceSettings::load())
+    }
+
+    fn with_startup_appearance(
+        app: A,
+        window_title: String,
+        appearance: AppearanceSettings,
+    ) -> Self {
+        reset_exit_request();
         let theme = app.theme().unwrap_or_else(|| appearance.theme());
         Theme::set_current(theme);
         let mut windows = BTreeMap::new();
@@ -1515,12 +1523,14 @@ pub fn run<A>() -> Result<(), ViewKitError>
 where
     A: App,
 {
-    Theme::set_current(AppearanceSettings::load().theme());
+    let appearance = AppearanceSettings::load();
+    Theme::set_current(appearance.theme());
     let app = A::new();
     let options = app.window_for(WindowId::PRIMARY);
     options.validate()?;
 
-    let runtime = ApplicationRuntime::new(app);
+    let runtime =
+        ApplicationRuntime::with_startup_appearance(app, options.title().to_owned(), appearance);
 
     #[cfg(target_os = "linux")]
     {
