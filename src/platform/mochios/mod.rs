@@ -189,8 +189,6 @@ static mut EVENT_OBJECT_HANDLES: mochi_user_platform::ipc::IpcObjectHandles =
             rights: 0,
         }; 4],
     };
-static mut DISPLAY_REQ: [u8; 20] = [0; 20];
-static mut DISPLAY_REPLY: [u8; 32] = [0; 32];
 static mut INPUT_SUBSCRIBE_REQ: [u8; 16] = [0; 16];
 static mut INPUT_SUBSCRIBE_REPLY: [u8; 1] = [0; 1];
 
@@ -245,7 +243,7 @@ pub struct DesktopBackgroundFrame {
 }
 
 impl DesktopBackground {
-    /// Reads the current display size on the window-system owner thread.
+    /// Reads the current display size without touching the owner's IPC buffers.
     pub fn display_size() -> Result<Size, MochiOsBackendError> {
         display_surface_size().ok_or(MochiOsBackendError::InvalidWindowSize)
     }

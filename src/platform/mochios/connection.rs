@@ -135,23 +135,26 @@ pub(super) fn query_capability(capability: &str) -> bool {
 
 pub(super) fn display_surface_size() -> Option<crate::geometry::Size> {
     let display = find_display_driver().ok()?;
-    let request = core::ptr::addr_of_mut!(DISPLAY_REQ).cast::<u8>();
-    let reply = core::ptr::addr_of_mut!(DISPLAY_REPLY).cast::<u8>();
-    unsafe {
-        zero_raw(request, 20);
-        zero_raw(reply, 32);
-        put_u32_raw(request, 0, DISPLAY_GET_INFO_OPCODE);
-    }
-    let len = ipc_call_raw(display, request, 20, reply, 32).ok()?;
+    let mut request = [0_u8; 20];
+    let mut reply = [0_u8; 32];
+    request[..4].copy_from_slice(&DISPLAY_GET_INFO_OPCODE.to_le_bytes());
+    let len = ipc_call_raw(
+        display,
+        request.as_ptr(),
+        request.len(),
+        reply.as_mut_ptr(),
+        reply.len(),
+    )
+    .ok()?;
     if len < 20 {
         return None;
     }
-    let status = unsafe { read_u32_raw(reply.cast_const(), 0) };
+    let status = u32::from_le_bytes(reply[..4].try_into().ok()?);
     if status != 0 {
         return None;
     }
-    let width = unsafe { read_u32_raw(reply.cast_const(), 4) };
-    let height = unsafe { read_u32_raw(reply.cast_const(), 8) };
+    let width = u32::from_le_bytes(reply[4..8].try_into().ok()?);
+    let height = u32::from_le_bytes(reply[8..12].try_into().ok()?);
     match (width, height) {
         (w, h) if w > 0 && h > 0 => Some(crate::geometry::Size::new(w as f32, h as f32)),
         _ => None,
