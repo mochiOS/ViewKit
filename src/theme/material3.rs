@@ -13,13 +13,42 @@ use super::{
     ShadowSet, ShadowStyle, ShellTokens, Theme,
 };
 use crate::{
-    components::{SplitButtonSize, SplitButtonStyle, SymbolSet},
+    components::{FloatingToolbarStyle, SplitButtonSize, SplitButtonStyle, SymbolSet},
     typography::{FontFamily, FontWeight, TextStyle, Typography},
 };
 
 pub(super) const SMALL_RADIUS: f32 = 8.0;
 // StandardButtonGroupSmallTokens 41.1.19 uses Space150 and 15% expansion.
 pub(super) const STANDARD_BUTTON_GROUP: (f32, f32) = (12.0, 0.15);
+
+pub(super) fn floating_toolbar(
+    theme: &Theme,
+    style: FloatingToolbarStyle,
+) -> super::design::FloatingToolbarTokens {
+    let roles = roles(theme.is_dark());
+    let (surface, content) = match style {
+        FloatingToolbarStyle::Standard => (roles.container, roles.on_surface_variant),
+        FloatingToolbarStyle::Vibrant => {
+            let surface = theme.colors.accent_soft;
+            let foreground = roles.on_primary_container;
+            let foreground = if foreground.contrast_ratio(surface) >= 4.5 {
+                foreground
+            } else {
+                surface.readable_foreground()
+            };
+            (surface, foreground)
+        }
+    };
+    // FloatingToolbarTokens 41.1.19 uses 64 logical units with Space100 insets.
+    super::design::FloatingToolbarTokens {
+        thickness: 64.0,
+        padding: 8.0,
+        surface,
+        content,
+        radius: CornerRadius::Full,
+        shadow: ShadowStyle::Floating,
+    }
+}
 
 pub(super) fn split_button(
     theme: &Theme,
@@ -114,6 +143,7 @@ struct Roles {
     primary: Color,
     on_primary: Color,
     primary_container: Color,
+    on_primary_container: Color,
     secondary: Color,
     secondary_container: Color,
     on_secondary_container: Color,
@@ -146,6 +176,7 @@ const LIGHT: Roles = Roles {
     primary: rgb(0x34618d),
     on_primary: rgb(0xffffff),
     primary_container: rgb(0xd0e4ff),
+    on_primary_container: rgb(0x164974),
     secondary: rgb(0x5e5e5e),
     secondary_container: rgb(0xe2e2e2),
     on_secondary_container: rgb(0x474747),
@@ -173,6 +204,7 @@ const DARK: Roles = Roles {
     primary: rgb(0x9fcafc),
     on_primary: rgb(0x003256),
     primary_container: rgb(0x164974),
+    on_primary_container: rgb(0xd0e4ff),
     secondary: rgb(0xbfc7d3),
     secondary_container: rgb(0x404751),
     on_secondary_container: rgb(0xdce3ef),

@@ -180,10 +180,16 @@ reference = "https://developer.android.com/develop/ui/compose/components/progres
 cargo_tests = ["components::progress_bar::tests::material_progress_mode_changes_keep_size_and_report_only_measured_values"]
 
 [[rule]]
+id = "floating-toolbars"
+title = "Horizontal and vertical floating toolbars have distinct semantic colors and aligned pointer and accessibility targets"
+reference = "https://developer.android.com/develop/ui/compose/components/floating-toolbar"
+cargo_tests = ["components::floating_toolbar::tests::material_floating_toolbars_keep_surface_tokens_and_interaction_aligned"]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for toolbar and navigation variants."
+missing = "Independent checks are still needed for docked toolbars and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"

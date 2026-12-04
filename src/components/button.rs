@@ -709,6 +709,9 @@ impl Button {
         };
 
         let mut appearance = self.style.resolve(context.theme, visual_state);
+        let toolbar_foreground = context.control_foreground().filter(|_| {
+            self.toolbar && matches!(self.style, ButtonStyle::Ghost)
+        });
 
         if visual_state == ControlVisualState::Disabled {
             let disabled = if matches!(self.style, ButtonStyle::Custom { .. }) {
@@ -721,6 +724,14 @@ impl Button {
             && matches!(self.style, ButtonStyle::Ghost | ButtonStyle::Standard)
         {
             appearance.foreground = context.theme.shell.inactive_title;
+        }
+        if let Some(foreground) = toolbar_foreground {
+            appearance.foreground = if visual_state == ControlVisualState::Disabled {
+                color_with_opacity(foreground, tokens.disabled_opacity)
+            } else {
+                foreground
+            };
+            appearance.background = foreground.with_alpha(appearance.background.alpha);
         }
 
         let now = std::time::Instant::now();
@@ -777,7 +788,7 @@ impl Button {
                 ))
                 .shadow(ShadowStyle::None)
                 .border(BorderStyle::custom(
-                    tokens.focus_ring,
+                    toolbar_foreground.unwrap_or(tokens.focus_ring),
                     ring_width,
                 ))
                 .paint(

@@ -63,6 +63,7 @@ mod text;
 mod text_editor;
 mod text_field;
 mod toolbar;
+mod floating_toolbar;
 mod tooltip;
 mod vstack;
 mod zstack;
@@ -128,6 +129,7 @@ pub use text::{Text, TextTone};
 pub use text_editor::{TextEditor, TextEditorInteractionState, TextStyleSpan};
 pub use text_field::{TextField, TextFieldInteractionState, TextFieldLabel, TextFieldSize};
 pub use toolbar::{Toolbar, ToolbarPlacement};
+pub use floating_toolbar::{FloatingToolbar, FloatingToolbarStyle};
 pub use tooltip::Tooltip;
 
 macro_rules! ffi_components {
