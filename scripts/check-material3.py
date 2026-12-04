@@ -51,11 +51,21 @@ def verify_lab(rule, evidence, revision, digest):
             return "failed", "The Product Lab report identifies a different appearance."
         if report["passed"] is not True:
             return "failed", "Product Lab reported a failing scenario."
-        observed = {item["name"] for item in report["checkpoints"]}
+        observed = {}
+        for checkpoint in report["checkpoints"]:
+            name = checkpoint["name"]
+            if name in observed:
+                return "failed", f"Duplicate Product Lab checkpoint: {name}."
+            observed[name] = checkpoint["captureSha256"]
         for point in rule["checkpoints"]:
+            if point not in observed:
+                return "unverified", f"Missing Product Lab checkpoint: {point}."
             with (directory / (point + ".png")).open("rb") as capture:
-                if point not in observed or capture.read(len(PNG_HEADER)) != PNG_HEADER:
-                    return "unverified", f"Missing checkpoint or screenshot: {point}."
+                if capture.read(len(PNG_HEADER)) != PNG_HEADER:
+                    return "failed", f"Invalid Product Lab screenshot: {point}."
+                capture.seek(0)
+                if hashlib.file_digest(capture, "sha256").hexdigest() != observed[point]:
+                    return "failed", f"Product Lab screenshot digest differs: {point}."
     except (OSError, KeyError, TypeError, ValueError) as error:
         return "unverified", f"Incomplete Product Lab evidence: {error}"
     return "passed", "The specified checkpoints and screenshots match the reviewed image."
