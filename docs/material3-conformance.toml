@@ -192,10 +192,16 @@ reference = "https://developer.android.com/develop/ui/compose/components/app-bar
 cargo_tests = ["components::toolbar::tests::material_docked_toolbar_keeps_navigation_available_when_actions_overflow"]
 
 [[rule]]
+id = "rail-and-standard-drawer"
+title = "Collapsed and expanded navigation rails and the inline drawer share selection, focus, and Material indicators"
+reference = "https://developer.android.com/reference/kotlin/androidx/compose/material3/WideNavigationRail.composable"
+cargo_tests = ["components::navigation_destinations::tests::material_navigation_rails_and_standard_drawer_share_selection_and_input"]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for navigation variants."
+missing = "Independent checks are still needed for animated and modal navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"

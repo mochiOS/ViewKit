@@ -1,5 +1,5 @@
 use super::{Color, CornerRadius, ShadowStyle, Theme};
-use crate::components::FloatingToolbarStyle;
+use crate::components::{FloatingToolbarStyle, NavigationPresentation};
 
 pub(crate) struct FloatingToolbarTokens {
     pub thickness: f32,
@@ -17,6 +17,24 @@ pub(crate) struct DockedToolbarTokens {
     pub surface: Color,
 }
 
+pub(crate) struct NavigationTokens {
+    pub width: f32,
+    pub minimum_item_height: f32,
+    pub top: f32,
+    pub gap: f32,
+    pub horizontal_inset: f32,
+    pub icon_size: f32,
+    pub icon_label_gap: f32,
+    pub collapsed_indicator: crate::geometry::Size,
+    pub surface: Color,
+    pub indicator: Color,
+    pub selected_icon: Color,
+    pub selected_label: Color,
+    pub inactive: Color,
+    pub indicator_radius: CornerRadius,
+    pub container_end_radius: f32,
+}
+
 /// Selects the appearance of the entire ViewKit interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -27,6 +45,42 @@ pub enum DesignSystem {
 }
 
 impl DesignSystem {
+    pub(crate) fn navigation(
+        self,
+        theme: &Theme,
+        presentation: NavigationPresentation,
+    ) -> NavigationTokens {
+        match self {
+            Self::Material3Expressive => super::material3::navigation(theme, presentation),
+            Self::Omochi => NavigationTokens {
+                width: match presentation {
+                    NavigationPresentation::CollapsedRail => 84.0,
+                    NavigationPresentation::ExpandedRail | NavigationPresentation::Drawer => {
+                        theme.layout.navigation_sidebar_width
+                    }
+                },
+                minimum_item_height: theme.controls.touch_height,
+                top: theme.spacing.large,
+                gap: theme.spacing.extra_small,
+                horizontal_inset: theme.spacing.medium,
+                icon_size: theme.layout.control_icon_size,
+                icon_label_gap: theme.spacing.small,
+                collapsed_indicator: crate::geometry::Size::new(48.0, 30.0),
+                surface: theme.colors.surface_subtle,
+                indicator: theme.list.selected_background,
+                selected_icon: theme.list.selected_foreground,
+                selected_label: theme.list.selected_foreground,
+                inactive: theme.colors.text_primary,
+                indicator_radius: theme.button.radius,
+                container_end_radius: if presentation == NavigationPresentation::Drawer {
+                    theme.radius.large
+                } else {
+                    0.0
+                },
+            },
+        }
+    }
+
     pub(crate) fn docked_toolbar(self, theme: &Theme) -> DockedToolbarTokens {
         match self {
             Self::Material3Expressive => super::material3::docked_toolbar(theme),

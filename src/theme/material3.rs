@@ -13,13 +13,46 @@ use super::{
     ShadowSet, ShadowStyle, ShellTokens, Theme,
 };
 use crate::{
-    components::{FloatingToolbarStyle, SplitButtonSize, SplitButtonStyle, SymbolSet},
+    components::{FloatingToolbarStyle, NavigationPresentation, SplitButtonSize, SplitButtonStyle, SymbolSet},
+    geometry::Size,
     typography::{FontFamily, FontWeight, TextStyle, Typography},
 };
 
 pub(super) const SMALL_RADIUS: f32 = 8.0;
 // StandardButtonGroupSmallTokens 41.1.19 uses Space150 and 15% expansion.
 pub(super) const STANDARD_BUTTON_GROUP: (f32, f32) = (12.0, 0.15);
+
+pub(super) fn navigation(theme: &Theme, presentation: NavigationPresentation) -> super::design::NavigationTokens {
+    use NavigationPresentation::*;
+    let roles = roles(theme.is_dark());
+    // NavigationRail and NavigationDrawer tokens. The standard drawer is inline.
+    let (width, minimum_item_height, top, horizontal_inset, icon_label_gap) = match presentation {
+        CollapsedRail => (96.0, 64.0, 44.0, 16.0, 4.0),
+        ExpandedRail => (220.0, 56.0, 44.0, 20.0, 8.0),
+        Drawer => (360.0, 56.0, 12.0, 12.0, 12.0),
+    };
+    super::design::NavigationTokens {
+        width,
+        minimum_item_height,
+        top,
+        gap: 4.0,
+        horizontal_inset,
+        icon_size: 24.0,
+        icon_label_gap,
+        collapsed_indicator: Size::new(56.0, 32.0),
+        surface: roles.surface,
+        indicator: roles.secondary_container,
+        selected_icon: roles.on_secondary_container,
+        selected_label: if matches!(presentation, CollapsedRail) {
+            roles.secondary
+        } else {
+            roles.on_secondary_container
+        },
+        inactive: roles.on_surface_variant,
+        indicator_radius: CornerRadius::Full,
+        container_end_radius: if matches!(presentation, Drawer) { 16.0 } else { 0.0 },
+    }
+}
 
 pub(super) fn docked_toolbar(theme: &Theme) -> super::design::DockedToolbarTokens {
     // AndroidX DockedToolbarTokens 14_0_0. AppCore retains desktop-sized actions.

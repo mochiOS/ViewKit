@@ -34,6 +34,7 @@ pub use control::{
 };
 pub use control_metrics::{ControlMetrics, ControlSize, RowDensity};
 pub use design::DesignSystem;
+pub(crate) use design::NavigationTokens;
 pub use divider::{DividerThickness, DividerTokens};
 pub use figma::{
     AccentColorTokens, BackgroundColorTokens, BorderColorTokens, ErrorColorTokens,
