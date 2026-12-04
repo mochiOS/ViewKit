@@ -66,6 +66,26 @@ cargo install --force cbindgen
 ./scripts/generate.sh
 ```
 
+### Button design and symbol providers
+
+`Theme::with_button_design` selects button presentation and
+`Theme::with_symbols` selects the tintable icon family. The choices apply
+independently. Existing themes use omochi buttons and VK Symbols.
+
+```rust
+use viewkit::prelude::*;
+
+let theme = Theme::LIGHT
+    .with_button_design(ButtonDesign::Material3Expressive)
+    .with_symbols(SymbolSet::MaterialSymbols);
+let search = Button::new("Search").leading_symbol(SymbolName::Search);
+```
+
+Run `cargo run --example design_providers` to compare the four combinations in
+light and dark. The example uses the same button and symbol APIs in every
+combination. The bundled Material Symbols subset covers Search, Back and
+Expand. VK Symbols supply the other semantic names.
+
 ## VK Symbols
 
 ViewKit embeds its standard monochrome symbols from `resources/symbols`. Each
