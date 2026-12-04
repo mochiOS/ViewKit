@@ -27,6 +27,9 @@ pub struct IconButtonInteractionState {
 }
 
 impl IconButtonInteractionState {
+    pub(super) fn button_state(&self) -> ButtonInteractionState {
+        self.button.clone()
+    }
     pub(crate) fn identity(&self) -> crate::accessibility::AccessibilityIdentity {
         self.button.identity()
     }

@@ -1,4 +1,6 @@
-use super::{ButtonTokens, Color, ControlAppearance, ControlVisualState, CornerRadius, Motion, Theme};
+use super::{
+    ButtonTokens, Color, ControlAppearance, ControlVisualState, CornerRadius, Motion, Theme,
+};
 
 /// Visual provider for ViewKit buttons. Input and accessibility stay on the button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7,6 +9,15 @@ pub enum ButtonDesign {
     #[default]
     Omochi,
     Material3Expressive,
+}
+
+pub(crate) struct SplitButtonTokens {
+    pub gap: f32,
+    pub trailing_width: f32,
+    pub trailing_icon: f32,
+    pub outer_radius: CornerRadius,
+    pub inner_radius: f32,
+    pub active_inner_radius: f32,
 }
 
 impl ButtonDesign {
@@ -32,6 +43,20 @@ impl ButtonDesign {
                 CornerRadius::Custom(super::material3::SMALL_RADIUS)
             }
             Self::Material3Expressive => CornerRadius::Full,
+        }
+    }
+
+    pub(crate) fn split(self, theme: &Theme) -> SplitButtonTokens {
+        match self {
+            Self::Omochi => SplitButtonTokens {
+                gap: theme.spacing.extra_small,
+                trailing_width: theme.controls.touch_height,
+                trailing_icon: theme.layout.control_icon_size,
+                outer_radius: theme.button.radius,
+                inner_radius: theme.radius.small,
+                active_inner_radius: theme.radius.medium,
+            },
+            Self::Material3Expressive => super::material3::SMALL_SPLIT_BUTTON,
         }
     }
 

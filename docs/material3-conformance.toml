@@ -66,6 +66,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "small-filled-tonal-split-button"
+title = "Small filled and tonal split buttons use separate focus targets, connected shapes, and native menus"
+reference = "https://developer.android.com/develop/ui/compose/components/split-button"
+cargo_tests = [
+    "components::split_button::tests::small_split_button_uses_connected_geometry_and_semantic_colors",
+    "components::split_button::tests::split_button_keeps_the_primary_action_and_menu_independent",
+]
+
+[[rule]]
 id = "guest-light"
 title = "The reviewed light OS image starts and desktop controls respond to input"
 reference = "https://m3.material.io/foundations/accessible-design/overview"
@@ -83,7 +92,7 @@ checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-e
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for multi-select and overflow groups, split buttons, toolbars, indicators, and navigation variants."
+missing = "Independent checks are still needed for multi-select and overflow groups, split button sizes and remaining variants, toolbars, circular and indeterminate indicators, and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"

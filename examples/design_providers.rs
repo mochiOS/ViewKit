@@ -5,22 +5,31 @@ struct DesignProviders {
     symbols: State<usize>,
     appearance: State<usize>,
     last_action: State<&'static str>,
+    export: SplitButton,
 }
 
 impl App for DesignProviders {
     type Body = Box<dyn View>;
 
     fn new() -> Self {
+        let last_action = State::new("未操作");
+        let save = last_action.clone();
+        let save_copy = last_action.clone();
         Self {
             design: State::new(initial_choice("VIEWKIT_PREVIEW_DESIGN", "material")),
             symbols: State::new(initial_choice("VIEWKIT_PREVIEW_SYMBOLS", "material")),
             appearance: State::new(initial_choice("VIEWKIT_PREVIEW_APPEARANCE", "dark")),
-            last_action: State::new("未操作"),
+            last_action,
+            export: SplitButton::new("書き出す", "書き出しオプション")
+                .on_click(move || save.set("書き出す"))
+                .option("コピーを書き出す", move || {
+                    save_copy.set("コピーを書き出す")
+                }),
         }
     }
 
     fn window(&self) -> WindowOptions {
-        WindowOptions::new("ViewKit Design Providers").size(640.0, 360.0)
+        WindowOptions::new("ViewKit Design Providers").size(640.0, 408.0)
     }
 
     fn theme(&self) -> Option<Theme> {
@@ -34,7 +43,11 @@ impl App for DesignProviders {
         } else {
             SymbolSet::VkSymbols
         };
-        Some(design.theme(self.appearance.get() == 1).with_symbols(symbols))
+        Some(
+            design
+                .theme(self.appearance.get() == 1)
+                .with_symbols(symbols),
+        )
     }
 
     fn body(&self, _context: &ViewContext) -> Self::Body {
@@ -79,8 +92,9 @@ impl App for DesignProviders {
                             .gap(StackGap::Small)
                             .child(action("戻る", SymbolName::ArrowLeft, ButtonStyle::Standard))
                             .child(action("検索", SymbolName::Search, ButtonStyle::Primary))
-                            .child(action("その他", SymbolName::ChevronDown, ButtonStyle::Ghost)),
+                            .child(self.export.clone()),
                     )
+                    .child(ProgressBar::new(0.42).accessibility_label("書き出しの進捗"))
                     .child(Text::metadata(format!(
                         "直前の操作　{}",
                         self.last_action.get()

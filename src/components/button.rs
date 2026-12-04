@@ -126,7 +126,7 @@ impl ControlAppearance {
 }
 
 impl ButtonStyle {
-    fn resolve(self, theme: &Theme, state: ControlVisualState) -> ControlAppearance {
+    pub(crate) fn resolve(self, theme: &Theme, state: ControlVisualState) -> ControlAppearance {
         let button = theme.button_design.tokens(theme);
         match self {
             Self::Standard => button.standard.resolve(state),
@@ -293,7 +293,7 @@ impl ButtonInteractionState {
         self.feedback.reset();
     }
 
-    fn set_enabled(&self, enabled: bool) -> bool {
+    pub(super) fn set_enabled(&self, enabled: bool) -> bool {
         let mut inner = self.inner.borrow_mut();
 
         let changed = inner.enabled != enabled;
@@ -310,7 +310,7 @@ impl ButtonInteractionState {
         changed
     }
 
-    fn visual_state(&self) -> ControlVisualState {
+    pub(super) fn visual_state(&self) -> ControlVisualState {
         let inner = self.inner.borrow();
 
         if !inner.enabled {
@@ -332,6 +332,7 @@ pub struct Button {
     interaction: ButtonInteractionState,
     label: Option<String>,
     leading_symbol: Option<SymbolName>,
+    leading_symbol_extent: Option<f32>,
     content: Option<StackChild>,
     content_padding: bool,
     intrinsic_label_size: RefCell<Option<Size>>,
@@ -358,6 +359,7 @@ impl Button {
             interaction: ButtonInteractionState::new(),
             label: Some(label.into()),
             leading_symbol: None,
+            leading_symbol_extent: None,
             content: None,
             content_padding: true,
             style: ButtonStyle::Standard,
@@ -381,6 +383,11 @@ impl Button {
 
     pub fn leading_symbol(mut self, symbol: SymbolName) -> Self {
         self.leading_symbol = Some(symbol);
+        self
+    }
+
+    pub(super) fn leading_symbol_extent(mut self, extent: f32) -> Self {
+        self.leading_symbol_extent = Some(extent);
         self
     }
 
@@ -418,7 +425,9 @@ impl Button {
     }
 
     fn symbol_size(&self, theme: &Theme) -> f32 {
-        if self.toolbar && self.size == ButtonSize::Touch {
+        if let Some(extent) = self.leading_symbol_extent {
+            extent
+        } else if self.toolbar && self.size == ButtonSize::Touch {
             theme.layout.control_icon_size
         } else if self.toolbar {
             theme.layout.compact_icon_size
@@ -552,6 +561,7 @@ impl Button {
             interaction,
             label: None,
             leading_symbol: None,
+            leading_symbol_extent: None,
             content: None,
             content_padding: true,
             style: ButtonStyle::Standard,

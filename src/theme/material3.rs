@@ -18,6 +18,16 @@ use crate::{
 
 pub(super) const SMALL_RADIUS: f32 = 8.0;
 
+pub(super) const SMALL_SPLIT_BUTTON: super::button_design::SplitButtonTokens =
+    super::button_design::SplitButtonTokens {
+        gap: 2.0,
+        trailing_width: 48.0,
+        trailing_icon: 22.0,
+        outer_radius: CornerRadius::Full,
+        inner_radius: 4.0,
+        active_inner_radius: 12.0,
+    };
+
 #[derive(Clone, Copy)]
 struct Roles {
     primary: Color,

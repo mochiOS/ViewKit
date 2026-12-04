@@ -1,5 +1,8 @@
 //! An icon button that opens a standard command menu.
-use super::{ButtonSize, IconButton, IconButtonInteractionState, SymbolName};
+use super::{
+    Button, ButtonInteractionState, ButtonSize, ButtonStyle, IconButton,
+    IconButtonInteractionState, SymbolName,
+};
 use crate::{
     event::{ContextMenuItem, ContextMenuRequest, EventContext, EventResult, ViewEvent},
     geometry::{Point, Rect, Size},
@@ -83,21 +86,51 @@ impl MenuButton {
             .accessibility_label(self.label.clone())
             .on_click(move || clicked.set(true))
     }
-}
-impl View for MenuButton {
-    fn measure(&self, c: Constraints, m: &mut MeasureContext<'_>) -> Size {
-        self.button().measure(c, m)
+
+    pub(super) fn split_interaction(&self) -> ButtonInteractionState {
+        self.interaction.button_state()
     }
-    fn paint(&self, b: Rect, c: &mut PaintContext<'_>) {
-        self.button().paint(b, c);
+
+    pub(super) fn is_open(&self) -> bool {
+        self.request.get().is_some()
     }
-    fn handle_event(&self, b: Rect, e: &ViewEvent, c: &mut EventContext<'_>) -> EventResult {
+
+    pub(super) fn split_trigger(&self, style: ButtonStyle, icon_extent: f32) -> Button {
+        let clicked = self.clicked.clone();
+        Button::with_interaction_and_label(self.split_interaction(), "")
+            .leading_symbol(if self.is_open() {
+                SymbolName::ChevronTop
+            } else {
+                self.symbol
+            })
+            .leading_symbol_extent(icon_extent)
+            .style(style)
+            .size(self.size)
+            .enabled(self.enabled && !self.options.is_empty())
+            .accessibility_label(self.label.clone())
+            .shadow(crate::theme::ShadowStyle::None)
+            .focus_ring(false)
+            .omochi(false)
+            .on_click(move || clicked.set(true))
+    }
+
+    pub(super) fn has_options(&self) -> bool {
+        !self.options.is_empty()
+    }
+
+    pub(super) fn handle_trigger_event(
+        &self,
+        b: Rect,
+        e: &ViewEvent,
+        c: &mut EventContext<'_>,
+        dispatch: impl FnOnce(&mut EventContext<'_>) -> EventResult,
+    ) -> EventResult {
         if let ViewEvent::ReconcileComponents { retained } = e {
             if !retained.contains(&self.interaction.identity()) {
                 self.request.set(None);
                 self.active_options.borrow_mut().clear();
             }
-            return self.button().handle_event(b, e, c);
+            return dispatch(c);
         }
         if let ViewEvent::ContextMenuResult {
             request_id,
@@ -117,10 +150,11 @@ impl View for MenuButton {
                         c.request_redraw();
                     }
                 }
+                c.request_redraw_in(b);
                 return EventResult::Consumed;
             }
         }
-        let result = self.button().handle_event(b, e, c);
+        let result = dispatch(c);
         if self.clicked.replace(false) && self.enabled && !self.options.is_empty() {
             let id = ContextMenuRequest::next_id();
             self.request.set(Some(id));
@@ -142,9 +176,21 @@ impl View for MenuButton {
                     })
                     .collect(),
             });
+            c.request_redraw_in(b);
             return EventResult::Consumed;
         }
         result
+    }
+}
+impl View for MenuButton {
+    fn measure(&self, b: Constraints, c: &mut MeasureContext<'_>) -> Size {
+        self.button().measure(b, c)
+    }
+    fn paint(&self, b: Rect, c: &mut PaintContext<'_>) {
+        self.button().paint(b, c);
+    }
+    fn handle_event(&self, b: Rect, e: &ViewEvent, c: &mut EventContext<'_>) -> EventResult {
+        self.handle_trigger_event(b, e, c, |c| self.button().handle_event(b, e, c))
     }
 }
 
