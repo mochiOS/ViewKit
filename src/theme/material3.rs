@@ -2,10 +2,9 @@
 //!
 //! Reference: https://m3.material.io/styles/color/the-color-system/
 //! Role values were generated with Google Material Color Utilities 0.3.0
-//! (Tonal Spot, seed #386b9c, contrast 0). HCT chromas are 36/11/16 for
-//! primary/secondary/tertiary and 0/5 for neutral/neutral-variant, with a
-//! +40° hue offset on tertiary. The grayscale tonal surfaces keep dense
-//! desktop work areas quiet in both appearances.
+//! (Tonal Spot, seed #386b9c, contrast 0). HCT chromas are 36 for primary,
+//! 0 in light and 11 in dark for secondary, 16 for tertiary (+40° hue),
+//! and 0/5 for neutral/neutral-variant.
 //! Sizes below are logical desktop units. Touch controls use a larger target.
 
 use super::{
@@ -56,9 +55,9 @@ const LIGHT: Roles = Roles {
     primary: rgb(0x34618d),
     on_primary: rgb(0xffffff),
     primary_container: rgb(0xd0e4ff),
-    secondary: rgb(0x575f69),
-    secondary_container: rgb(0xdce3ef),
-    on_secondary_container: rgb(0x404751),
+    secondary: rgb(0x5e5e5e),
+    secondary_container: rgb(0xe2e2e2),
+    on_secondary_container: rgb(0x474747),
     tertiary: rgb(0x5f5c71),
     tertiary_container: rgb(0xe5dff9),
     on_tertiary_container: rgb(0x474459),
@@ -355,6 +354,19 @@ const fn layer(base: Color, color: Color, percent: u16) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_selection_surfaces_are_grayscale() {
+        let theme = Theme::MATERIAL_LIGHT;
+        for color in [
+            theme.segmented_control.indicator_background,
+            theme.tabs.selected_background,
+            theme.list.selected_background,
+        ] {
+            assert_eq!(color.red, color.green);
+            assert_eq!(color.red, color.blue);
+        }
+    }
 
     #[test]
     fn semantic_text_pairs_meet_normal_text_contrast() {
