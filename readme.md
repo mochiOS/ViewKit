@@ -66,25 +66,30 @@ cargo install --force cbindgen
 ./scripts/generate.sh
 ```
 
-### Button design and symbol providers
+### Design and symbol providers
 
-`Theme::with_button_design` selects button presentation and
-`Theme::with_symbols` selects the tintable icon family. The choices apply
-independently. Existing themes use omochi buttons and VK Symbols.
+The system appearance selects a `DesignSystem` before constructing a native
+application and reapplies it when appearance changes. Material 3 Expressive
+is the default. Omochi remains selectable. `Theme::with_symbols` can override
+the default symbol family independently. Explicit `Theme::LIGHT` and
+`Theme::DARK` retain the legacy appearance for existing callers.
 
 ```rust
 use viewkit::prelude::*;
 
-let theme = Theme::LIGHT
-    .with_button_design(ButtonDesign::Material3Expressive)
+let theme = DesignSystem::Material3Expressive.theme(false)
     .with_symbols(SymbolSet::MaterialSymbols);
 let search = Button::new("Search").leading_symbol(SymbolName::Search);
 ```
 
-Run `cargo run --example design_providers` to compare the four combinations in
-light and dark. The example uses the same button and symbol APIs in every
-combination. The bundled Material Symbols subset covers Search, Back and
-Expand. VK Symbols supply the other semantic names.
+Run `cargo run --example design_providers` to compare the designs and symbols in
+light and dark. Both icon families resolve every public `SymbolName`.
+
+Material role colors and spring parameters are based on the AndroidX Material 3
+tokens at revision `66ea9cc404a424fed77dbc050d7e6d3143ec8a6f`. ViewKit maps
+type roles onto the system font stack and uses 28, 36 and 40 logical units for
+desktop controls. The touch control height is 48 units. Window chrome and
+desktop density are mochiOS adaptations.
 
 ## VK Symbols
 
