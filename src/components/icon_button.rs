@@ -1,13 +1,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Point, Rect, Size};
 use crate::layout::ViewExt;
 use crate::platform::PointerButton;
-use crate::theme::{Color, ControlAppearance, ControlVisualState, ShadowStyle, Theme};
+use crate::theme::{Color, ControlAppearance, ControlVisualState, CornerRadius, ShadowStyle, Theme};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
+use super::button_feedback::ButtonFeedback;
 use super::omochi_shape::{OmochiPreset, OmochiShape};
 use super::{
     Button, ButtonInteractionState, ButtonSize, ButtonStyle, Icon, SymbolName, ZStackAlignment,
@@ -21,6 +23,7 @@ type Callback = Rc<RefCell<Box<dyn FnMut()>>>;
 pub struct IconButtonInteractionState {
     button: ButtonInteractionState,
     surface: OmochiShape,
+    shape_feedback: ButtonFeedback,
 }
 
 impl IconButtonInteractionState {
@@ -32,6 +35,7 @@ impl IconButtonInteractionState {
         Self {
             button: ButtonInteractionState::new(),
             surface: OmochiShape::displacement(OmochiPreset::CompactControl),
+            shape_feedback: ButtonFeedback::default(),
         }
     }
 }
@@ -138,11 +142,13 @@ impl IconButton {
 
     fn appearance(&self, theme: &Theme) -> ControlAppearance {
         let state = self.visual_state();
+        let design = theme.button_design;
+        let tokens = design.tokens(theme);
         let palette = match self.tone {
             IconButtonTone::Plain | IconButtonTone::Success | IconButtonTone::Danger => {
-                theme.button.ghost
+                tokens.ghost
             }
-            IconButtonTone::Accent => theme.button.accent,
+            IconButtonTone::Accent => tokens.accent,
         };
         let mut appearance = palette.resolve(state);
         if self.tone == IconButtonTone::Success {
@@ -155,7 +161,7 @@ impl IconButton {
         if matches!(
             self.tone,
             IconButtonTone::Plain | IconButtonTone::Success | IconButtonTone::Danger
-        ) && self.enabled
+        ) && self.enabled && design.deforms()
             && self.interaction_state.surface.is_animating()
         {
             appearance.background = theme.colors.surface_muted;
@@ -163,6 +169,11 @@ impl IconButton {
         }
 
         if state == ControlVisualState::Disabled {
+            if let Some(disabled) =
+                design.disabled_appearance(theme, self.tone != IconButtonTone::Accent)
+            {
+                return disabled;
+            }
             appearance.background =
                 color_with_opacity(appearance.background, theme.button.disabled_opacity);
             appearance.border =
@@ -180,7 +191,7 @@ impl IconButton {
         appearance
     }
 
-    fn button(&self, theme: &Theme, icon_color: Color) -> Button {
+    fn button(&self, theme: &Theme, icon_color: Color, radius: CornerRadius) -> Button {
         let size = self.resolved_size();
         let control_size = size.height(theme);
         let icon_size = size.icon_size(theme);
@@ -195,7 +206,7 @@ impl IconButton {
                 foreground: icon_color,
             })
             .size(size)
-            .radius(theme.button.radius)
+            .radius(radius)
             .shadow(ShadowStyle::None)
             .alignment(ZStackAlignment::Center)
             .enabled(self.enabled)
@@ -229,7 +240,7 @@ impl View for IconButton {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         let appearance = self.appearance(context.theme);
 
-        self.button(context.theme, appearance.foreground)
+        self.button(context.theme, appearance.foreground, context.theme.button.radius)
             .measure(constraints, context)
     }
 
@@ -238,21 +249,35 @@ impl View for IconButton {
             return;
         }
 
-        if !self.enabled && self.interaction_state.surface.is_animating() {
+        let design = context.theme.button_design;
+        let deforms = design.deforms() && context.theme.motion.omochi.enabled;
+        if (!self.enabled || !deforms) && self.interaction_state.surface.is_animating() {
             self.interaction_state.surface.reset();
         }
 
         let appearance = self.appearance(context.theme);
-        let radius = context.theme.button.radius.resolve(
+        let target = design.radius(design.tokens(context.theme), self.visual_state()).resolve(
             &context.theme.radius,
             bounds.size.width,
             bounds.size.height,
         );
+        let radius = if let Some(motion) = design.shape_motion(context.theme) {
+            let (radius, next) = self.interaction_state.shape_feedback.animate_radius(
+                target, motion, Instant::now(),
+            );
+            if let Some(next) = next {
+                context.request_redraw_in_at(bounds, next);
+            }
+            radius
+        } else {
+            self.interaction_state.shape_feedback.reset();
+            target
+        };
         self.interaction_state
             .surface
             .paint(bounds, radius, appearance.background, context);
 
-        self.button(context.theme, appearance.foreground)
+        self.button(context.theme, appearance.foreground, CornerRadius::Custom(radius))
             .paint(bounds, context);
     }
 
@@ -262,13 +287,13 @@ impl View for IconButton {
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
-        if !self.enabled {
+        if !self.enabled || !context.theme.button_design.deforms() || !context.theme.motion.omochi.enabled {
             if self.interaction_state.surface.is_animating() {
                 self.interaction_state.surface.reset();
             }
 
             return self
-                .button(context.theme, self.appearance(context.theme).foreground)
+                .button(context.theme, self.appearance(context.theme).foreground, context.theme.button.radius)
                 .handle_event(bounds, event, context);
         }
 
@@ -300,7 +325,7 @@ impl View for IconButton {
 
         let appearance = self.appearance(context.theme);
         let result = self
-            .button(context.theme, appearance.foreground)
+            .button(context.theme, appearance.foreground, context.theme.button.radius)
             .handle_event(bounds, event, context);
 
         if self.interaction_state.surface.is_animating() {
