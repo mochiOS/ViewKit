@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Run the repository's Material 3 Expressive conformance checks."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tomllib
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TEST_RESULT = re.compile(r"^test ([^ ]+) \.\.\. (ok|FAILED|ignored)(?:,.*)?$", re.MULTILINE)
+PNG_HEADER = b"\x89PNG\r\n\x1a\n"
+
+
+def git(*arguments):
+    return subprocess.check_output(["git", *arguments], cwd=ROOT, text=True).strip()
+
+
+def run_tests(offline):
+    command = ["cargo", "test", "--lib", "--locked"]
+    if offline:
+        command.append("--offline")
+    command.extend(["--", "--test-threads=1"])
+    result = subprocess.run(
+        command, cwd=ROOT, env=dict(os.environ, CARGO_TERM_COLOR="never"),
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+    )
+    sys.stderr.write(result.stdout)
+    return dict(TEST_RESULT.findall(result.stdout)), result.returncode == 0
+
+
+def image_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_lab(rule, evidence, revision, digest):
+    if evidence is None:
+        return "unverified", "No image and Product Lab evidence were supplied."
+    directory = evidence / rule["lab_profile"]
+    try:
+        report = json.loads((directory / "lab-result.json").read_text(encoding="utf-8"))
+        if report["imageSha256"] != digest or report["workspaceCommit"] != revision:
+            return "failed", "The Product Lab report identifies a different image or workspace revision."
+        if report["appearance"] != rule["lab_profile"]:
+            return "failed", "The Product Lab report identifies a different appearance."
+        if report["passed"] is not True:
+            return "failed", "Product Lab reported a failing scenario."
+        observed = {item["name"] for item in report["checkpoints"]}
+        for point in rule["checkpoints"]:
+            with (directory / (point + ".png")).open("rb") as capture:
+                if point not in observed or capture.read(len(PNG_HEADER)) != PNG_HEADER:
+                    return "unverified", f"Missing checkpoint or screenshot: {point}."
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        return "unverified", f"Incomplete Product Lab evidence: {error}"
+    return "passed", "The specified checkpoints and screenshots match the reviewed image."
+
+
+def evaluate(rule, tests, lab, workspace, digest):
+    if "cargo_tests" in rule:
+        missing = [name for name in rule["cargo_tests"] if tests.get(name) != "ok"]
+        if any(tests.get(name) == "FAILED" for name in missing):
+            return "failed", ", ".join(missing)
+        if missing:
+            return "unverified", ", ".join(missing)
+        return "passed", None
+    if "lab_profile" in rule:
+        return verify_lab(rule, lab, workspace, digest)
+    return "unverified", rule["missing"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--image", type=Path)
+    parser.add_argument("--lab", type=Path)
+    parser.add_argument("--candidate", type=Path, help="the immutable workspace revision manifest")
+    parser.add_argument("--report", type=Path)
+    arguments = parser.parse_args()
+    lab_arguments = (arguments.image, arguments.lab, arguments.candidate)
+    if any(lab_arguments) and not all(lab_arguments):
+        parser.error("--image, --lab and --candidate must be supplied together")
+
+    spec = tomllib.loads((ROOT / "docs/material3-conformance.toml").read_text(encoding="utf-8"))
+    revision = git("rev-parse", "HEAD")
+    clean = not git("status", "--porcelain")
+    tests, suite_passed = run_tests(arguments.offline)
+    digest = workspace = None
+    if arguments.image is not None:
+        candidate = json.loads(arguments.candidate.read_text(encoding="utf-8"))
+        if candidate.get("libraries/viewkit") != revision or not clean:
+            parser.error("the candidate must match this clean ViewKit checkout")
+        workspace = candidate["workspace"]
+        digest = image_digest(arguments.image)
+    checks = []
+    for rule in spec["rule"]:
+        status, detail = evaluate(rule, tests, arguments.lab, workspace, digest)
+        checks.append({
+            "id": rule["id"], "title": rule["title"], "reference": rule["reference"],
+            "status": status, "detail": detail,
+        })
+    passed = clean and suite_passed and bool(checks) and all(item["status"] == "passed" for item in checks)
+    report = {
+        "version": spec["version"], "profile": spec["profile"], "viewKitCommit": revision,
+        "workspaceCommit": workspace, "imageSha256": digest, "checkoutClean": clean,
+        "unitTestsPassed": suite_passed, "passed": passed, "checks": checks,
+    }
+    encoded = json.dumps(report, indent=2) + "\n"
+    if arguments.report:
+        arguments.report.write_text(encoded, encoding="utf-8")
+    sys.stdout.write(encoded)
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

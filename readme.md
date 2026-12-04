@@ -92,6 +92,20 @@ type roles onto the system font stack and uses 28, 36 and 40 logical units for
 desktop controls. The touch control height is 48 units. Window chrome and
 desktop density are mochiOS adaptations.
 
+Single-choice controls use the shape and spacing of
+[Material 3 connected button groups](https://developer.android.com/develop/ui/compose/components/button-group).
+The selected option uses a visible check and its own rounded shape. Keyboard
+navigation and the radio-group semantics remain common to both design providers.
+
+Run `python3 scripts/check-material3.py --offline` to check the desktop
+profile. The report identifies the official reference and test result for
+each requirement. Missing evidence makes the command fail. To include guest
+checks, supply the built image, its candidate revisions, and the Product Lab
+output using `--image`, `--candidate`, and `--lab-evidence`. These inputs
+must identify the same clean ViewKit revision and both appearance runs.
+The profile and its remaining evidence requirements are in
+[`docs/material3-conformance.toml`](docs/material3-conformance.toml).
+
 ## VK Symbols
 
 ViewKit embeds its standard monochrome symbols from `resources/symbols`. Each

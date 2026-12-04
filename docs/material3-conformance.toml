@@ -1,0 +1,89 @@
+version = 1
+profile = "mochiOS desktop Material 3 Expressive"
+
+[[rule]]
+id = "appearance"
+title = "Material is the default and both palettes and symbol families can be selected"
+reference = "https://developer.android.com/develop/ui/compose/designsystems/material3"
+cargo_tests = [
+    "appearance::tests::malformed_values_fall_back_or_clamp",
+    "appearance::tests::parses_persisted_appearance_values",
+    "appearance::tests::providers_are_independent_from_theme_and_each_other",
+]
+
+[[rule]]
+id = "contrast"
+title = "Light and dark semantic colors and user accents have readable foregrounds"
+reference = "https://www.w3.org/TR/WCAG22/#contrast-minimum"
+cargo_tests = [
+    "theme::material3::tests::semantic_text_pairs_meet_normal_text_contrast",
+    "theme::material3::tests::user_accents_preserve_text_and_focus_contrast_in_both_appearances",
+]
+
+[[rule]]
+id = "symbols"
+title = "Every public ViewKit symbol resolves to an embedded Material glyph"
+reference = "https://developers.google.com/fonts/docs/material_symbols"
+cargo_tests = ["components::icon::tests::every_semantic_symbol_has_an_embedded_material_glyph"]
+
+[[rule]]
+id = "connected-single-choice"
+title = "Single-choice groups use individual shapes, an explicit check, and keyboard selection"
+reference = "https://developer.android.com/develop/ui/compose/components/button-group"
+cargo_tests = [
+    "components::segment_control::tests::connected_selection_paints_individual_shapes_a_check_and_a_gap",
+    "components::segment_control::tests::rebuild_retains_segment_focus_and_keyboard_skips_disabled_items",
+    "components::omochi_shape::tests::selection_without_shape_animation_notifies_the_application_immediately",
+]
+
+[[rule]]
+id = "button-states"
+title = "Button colors, sizes, and keyboard focus follow common tokens"
+reference = "https://developer.android.com/develop/ui/compose/components/button"
+cargo_tests = [
+    "components::button::compatibility_tests::semantic_sizes_follow_shared_control_metrics",
+    "components::button::compatibility_tests::symbol_and_label_share_state_colors_in_both_themes",
+    "components::button::tests::focus_ring_is_visible_only_for_keyboard_modality",
+]
+
+[[rule]]
+id = "reduced-motion"
+title = "Reduced motion completes transitions without discarding input"
+reference = "https://m3.material.io/styles/motion/overview"
+cargo_tests = [
+    "animation::appearance_tests::visibility_can_reverse_midflight_and_reduced_motion_finishes_immediately",
+    "animation::appearance_tests::press_feedback_and_reduced_motion_apply_immediately",
+    "components::omochi_shape::tests::disabled_selection_animation_does_not_cancel_the_pointer_gesture",
+]
+
+[[rule]]
+id = "guest-light"
+title = "The reviewed light OS image starts and desktop controls respond to input"
+reference = "https://m3.material.io/foundations/accessible-design/overview"
+lab_profile = "light-default"
+checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-escape", "settings", "files-and-settings", "settings-resized"]
+
+[[rule]]
+id = "guest-dark"
+title = "The reviewed dark OS image starts and desktop controls respond to input"
+reference = "https://m3.material.io/foundations/accessible-design/overview"
+lab_profile = "dark-material"
+checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-escape", "settings", "files-and-settings", "settings-resized"]
+
+[[rule]]
+id = "remaining-expressive-components"
+title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
+reference = "https://m3.material.io/components"
+missing = "Independent checks are still needed for multi-select and overflow groups, split buttons, toolbars, indicators, and navigation variants."
+
+[[rule]]
+id = "standard-app-coverage"
+title = "All shipped apps are validated in both appearances across desktop sizes and input methods"
+reference = "https://m3.material.io/foundations/accessible-design/overview"
+missing = "Per-app rendered coverage for light/dark, resize, Japanese/English, pointer, keyboard, and touch is incomplete."
+
+[[rule]]
+id = "assistive-technology"
+title = "The shipped UI exposes usable selection, focus, text, and control semantics to assistive technology"
+reference = "https://m3.material.io/foundations/accessible-design/overview"
+missing = "Guest assistive-technology and large-text scenarios have not been recorded."
