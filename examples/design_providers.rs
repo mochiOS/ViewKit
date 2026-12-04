@@ -94,7 +94,7 @@ impl App for DesignProviders {
                             .child(action("検索", SymbolName::Search, ButtonStyle::Primary))
                             .child(self.export.clone()),
                     )
-                    .child(ProgressBar::new(0.42).accessibility_label("書き出しの進捗"))
+                    .child(ProgressBar::new(0.42).wavy().accessibility_label("書き出しの進捗"))
                     .child(
                         HStack::new()
                             .gap(StackGap::Small)

@@ -257,6 +257,13 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.progress_bar.track_height = Some(4.0);
     theme.progress_bar.track_gap = 4.0;
     theme.progress_bar.stop_size = 4.0;
+    theme.progress_bar.linear_wave = Some(super::LinearProgressWave {
+        height: 10.0,
+        wavelength: 40.0,
+        indeterminate_wavelength: 20.0,
+        cycle_ms: 1000,
+        progress_range: [0.1, 0.95],
+    });
     theme.progress_bar.circular = super::CircularProgressTokens {
         diameter: 40.0,
         stroke_width: 4.0,

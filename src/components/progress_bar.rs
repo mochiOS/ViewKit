@@ -9,12 +9,14 @@ use crate::view::{Constraints, MeasureContext, PaintContext, View};
 use super::{Rectangle, RectangleColor};
 
 mod circular;
+mod wave;
 
 pub struct ProgressBar {
     value: Option<f32>,
     minimum: f32,
     maximum: f32,
     circular: bool,
+    wavy: bool,
     enabled: bool,
     accessibility_label: Option<String>,
 }
@@ -26,6 +28,7 @@ impl ProgressBar {
             minimum: 0.0,
             maximum: 1.0,
             circular: false,
+            wavy: false,
             enabled: true,
             accessibility_label: None,
         }
@@ -39,6 +42,12 @@ impl ProgressBar {
     /// Displays the same progress value and accessibility role as a ring.
     pub fn circular(mut self) -> Self {
         self.circular = true;
+        self
+    }
+
+    /// Requests a wave profile for the linear indicator when the theme supplies one.
+    pub fn wavy(mut self) -> Self {
+        self.wavy = true;
         self
     }
 
@@ -113,11 +122,20 @@ impl View for ProgressBar {
         node.enabled = self.enabled;
         context.record_accessibility(node);
 
-        let elapsed = (value.is_none() && self.enabled && !context.theme.motion.fast.duration.is_zero())
-            .then(|| animation_time(bounds, context));
         let progress = value.map(|value| self.progress(value));
+        let wave = tokens.linear_wave.filter(|_| self.wavy && !self.circular);
+        let animate_wave = wave.is_some_and(|wave| {
+            wave.cycle_ms > 0 && progress.is_some_and(|value| wave::is_wavy(wave, value))
+        });
+        let elapsed = ((value.is_none() || animate_wave) && self.enabled
+            && !context.theme.motion.fast.duration.is_zero())
+            .then(|| animation_time(bounds, context));
         if self.circular {
             circular::paint(bounds, tokens.circular, track_color, fill_color, progress, elapsed, context);
+            return;
+        }
+        if let Some(profile) = wave {
+            wave::paint(bounds, tokens, profile, (track_color, fill_color), progress, elapsed, context);
             return;
         }
 
@@ -261,6 +279,29 @@ mod tests {
     use crate::draw_command::{DisplayList, DrawCommand};
     use crate::theme::Theme;
     use crate::typography::TextMeasurer;
+
+    #[test]
+    fn linear_wave_honors_reduced_motion_with_determinate_semantics() {
+        for reduced in [false, true] {
+            let mut theme = Theme::MATERIAL_DARK;
+            if reduced {
+                theme.motion = theme.motion.reduced();
+            }
+            let mut display = DisplayList::new();
+            let mut text = TextMeasurer::new();
+            let mut redraw = crate::view::RedrawSchedule::new();
+            let mut nodes = Vec::new();
+            ProgressBar::new(0.42).wavy().paint(
+                Rect::new(0.0, 0.0, 240.0, 20.0),
+                &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                    .with_redraw_schedule(&mut redraw)
+                    .with_accessibility_nodes(&mut nodes),
+            );
+            assert_eq!(nodes[0].numeric_value, Some(0.42));
+            assert_eq!(redraw.deadline().is_some(), !reduced);
+            assert!(display.commands().iter().any(|cmd| matches!(cmd, DrawCommand::FillPolygon { .. })));
+        }
+    }
 
     #[test]
     fn material_circular_progress_uses_a_centered_ring_and_gapped_track() {

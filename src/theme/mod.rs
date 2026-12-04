@@ -27,7 +27,7 @@ pub use control::{
     AvatarTokens, BadgeTokens, ButtonPalette, ButtonTokens, CardTokens, CircularProgressMotion,
     CircularProgressTokens,
     ConnectedSelectionTokens, ControlAppearance,
-    ControlVisualState, DialogTokens, ListTokens, MenuTokens, MessageBubbleTokens, PickerTokens,
+    ControlVisualState, DialogTokens, LinearProgressWave, ListTokens, MenuTokens, MessageBubbleTokens, PickerTokens,
     PopoverTokens, ProgressBarTokens, SegmentedControlTokens, SelectionControlTokens, SliderTokens,
     StepperTokens, SurfaceTokens, SwitchTokens, TabsTokens, TextFieldTokens, TooltipTokens,
 };

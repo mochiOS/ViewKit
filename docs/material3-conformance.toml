@@ -86,6 +86,16 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "linear-wave-progress"
+title = "Wavy linear progress uses the specified wavelengths, separated track, stop behavior and reduced motion"
+reference = "https://developer.android.com/develop/ui/compose/components/progress"
+cargo_tests = [
+    "components::progress_bar::wave::tests::material_linear_wave_has_the_specified_amplitude_and_wavelength",
+    "components::progress_bar::wave::tests::linear_wavy_indeterminate_paints_both_segments_without_a_stop",
+    "components::progress_bar::tests::linear_wave_honors_reduced_motion_with_determinate_semantics",
+]
+
+[[rule]]
 id = "small-filled-tonal-split-button"
 title = "Small filled and tonal split buttons use separate focus targets, connected shapes, and native menus"
 reference = "https://developer.android.com/develop/ui/compose/components/split-button"
@@ -112,7 +122,7 @@ checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-e
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for multi-select and overflow groups, split button sizes and remaining variants, toolbars, wavy indicators, and navigation variants."
+missing = "Independent checks are still needed for multi-select and overflow groups, split button sizes and remaining variants, toolbars, circular wavy indicators, progress mode transitions, and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"

@@ -698,6 +698,15 @@ pub struct CircularProgressTokens {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinearProgressWave {
+    pub height: f32,
+    pub wavelength: f32,
+    pub indeterminate_wavelength: f32,
+    pub cycle_ms: u32,
+    pub progress_range: [f32; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProgressBarTokens {
     pub track: Color,
     pub disabled_track: Color,
@@ -708,6 +717,7 @@ pub struct ProgressBarTokens {
     pub track_gap: f32,
     pub stop_size: f32,
     pub circular: CircularProgressTokens,
+    pub linear_wave: Option<LinearProgressWave>,
 }
 
 impl ProgressBarTokens {
@@ -721,6 +731,7 @@ impl ProgressBarTokens {
             track_height: None,
             track_gap: 0.0,
             stop_size: 0.0,
+            linear_wave: None,
             circular: CircularProgressTokens {
                 diameter: 32.0,
                 stroke_width: 3.0,
