@@ -232,6 +232,12 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.segmented_control.focus_ring = roles.primary;
     theme.segmented_control.indicator_shadow = ShadowStyle::None;
     theme.segmented_control.radius = CornerRadius::Full;
+    theme.segmented_control.connected = Some(super::ConnectedSelectionTokens {
+        spacing: 2.0,
+        inner_radius: SMALL_RADIUS,
+        pressed_inner_radius: 4.0,
+        selected_symbol: crate::components::SymbolName::Checkmark,
+    });
     theme.tabs.selected_background = roles.secondary_container;
     theme.tabs.selected_foreground = roles.on_secondary_container;
     theme.tabs.tongue_depth = 0.0;

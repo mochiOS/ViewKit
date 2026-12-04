@@ -24,7 +24,7 @@ pub use application::{BrowserTokens, ShellTokens};
 pub use button_design::ButtonDesign;
 pub use color::{Color, ColorTokens};
 pub use control::{
-    AvatarTokens, BadgeTokens, ButtonPalette, ButtonTokens, CardTokens, ControlAppearance,
+    AvatarTokens, BadgeTokens, ButtonPalette, ButtonTokens, CardTokens, ConnectedSelectionTokens, ControlAppearance,
     ControlVisualState, DialogTokens, ListTokens, MenuTokens, MessageBubbleTokens, PickerTokens,
     PopoverTokens, ProgressBarTokens, SegmentedControlTokens, SelectionControlTokens, SliderTokens,
     StepperTokens, SurfaceTokens, SwitchTokens, TabsTokens, TextFieldTokens, TooltipTokens,

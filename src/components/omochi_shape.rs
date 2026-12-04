@@ -148,6 +148,11 @@ impl MagneticSelectionMotion {
         self.state.borrow().dragging
     }
 
+    pub(super) fn drag_position(&self) -> Option<f32> {
+        let state = self.state.borrow();
+        state.dragging.then_some(state.pointer_x)
+    }
+
     pub(super) fn publish_selection(&self, selection: &Binding<usize>, value: usize, deform: bool) {
         if deform {
             selection.set_without_notification(value);

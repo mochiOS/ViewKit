@@ -457,6 +457,14 @@ impl SliderTokens {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConnectedSelectionTokens {
+    pub spacing: f32,
+    pub inner_radius: f32,
+    pub pressed_inner_radius: f32,
+    pub selected_symbol: crate::components::SymbolName,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SegmentedControlTokens {
     pub background: Color,
     pub border: Color,
@@ -470,6 +478,7 @@ pub struct SegmentedControlTokens {
     pub stroke_width: f32,
     pub focus_ring_width: f32,
     pub indicator_shadow: ShadowStyle,
+    pub connected: Option<ConnectedSelectionTokens>,
 }
 
 impl SegmentedControlTokens {
@@ -514,6 +523,7 @@ impl SegmentedControlTokens {
                 3.0,
                 0.0,
             ))),
+            connected: None,
         }
     }
 }

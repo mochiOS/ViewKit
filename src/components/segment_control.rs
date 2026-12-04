@@ -1,16 +1,17 @@
 use super::omochi_shape::{MagneticSelectionMotion, OmochiPreset, OmochiShape};
 use super::{
-    BorderStyle, Button, ButtonInteractionState, ButtonStyle, Rectangle, RectangleColor, Text,
-    ZStackAlignment,
+    BorderStyle, Button, ButtonInteractionState, ButtonStyle, HStack, Icon, Rectangle,
+    RectangleColor, Text, ZStackAlignment,
 };
 use crate::accessibility::{AccessibilityIdentity, AccessibilityNode, AccessibilityRole};
+use crate::animation::Animation;
 use crate::draw_command::DrawCommand;
 use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Point, Rect, Size};
-use crate::layout::ViewExt;
+use crate::layout::{IntoStackChild, StackAlignment, StackDistribution, StackGap, ViewExt};
 use crate::platform::{Key, PointerButton};
 use crate::state::Binding;
-use crate::theme::{Color, CornerRadius, ShadowStyle};
+use crate::theme::{Color, ConnectedSelectionTokens, CornerRadius, ShadowStyle};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -137,6 +138,24 @@ impl SegmentedControl {
             theme.segmented_control.foreground
         };
 
+        let label = Text::label(item.label.clone())
+            .accessibility_hidden(true)
+            .alignment(crate::typography::TextAlignment::Center)
+            .color(foreground);
+        let content = if let Some(group) = theme.segmented_control.connected {
+            let mut line = HStack::new()
+                .alignment(StackAlignment::Center)
+                .distribution(StackDistribution::Center)
+                .gap(StackGap::ExtraSmall);
+            if selected {
+                line = line.child(Icon::new(group.selected_symbol).size(14.0).color(foreground));
+            }
+            line.child(label.single_line(true)).into_stack_child()
+        } else {
+            label.font_size(13.0)
+                .weight(if selected { 600 } else { 500 })
+                .height(18.0)
+        };
         Button::with_interaction(item.interaction.clone())
             .content_padding(false)
             .style(ButtonStyle::Custom {
@@ -156,15 +175,7 @@ impl SegmentedControl {
             .accessibility_label(item.label.clone())
             .accessibility_checked(selected)
             .accessibility_selected(selected)
-            .content(
-                Text::label(item.label.clone())
-                    .accessibility_hidden(true)
-                    .font_size(13.0)
-                    .weight(if selected { 600 } else { 500 })
-                    .alignment(crate::typography::TextAlignment::Center)
-                    .color(foreground)
-                    .height(18.0),
-            )
+            .content(content)
     }
 
     fn selected_index(&self, value: usize) -> Option<usize> {
@@ -197,6 +208,80 @@ impl SegmentedControl {
                 )
             })
             .collect()
+    }
+
+    fn paint_connected(
+        &self,
+        bounds: Rect,
+        group: ConnectedSelectionTokens,
+        context: &mut PaintContext<'_>,
+    ) {
+        let segments = self.segment_bounds(bounds, context.theme.layout.segmented_control_inset);
+        if segments.is_empty() {
+            return;
+        }
+        let press = self.interaction_state.selection_motion.drag_position();
+        let pressed = press.map(|x| {
+            MagneticSelectionMotion::nearest_index(&self.segment_centers(&segments), x)
+        });
+        let motion = context.theme.motion.selection;
+        let transition = self.selection.transition().map(|change| {
+            let sample = Animation::new(change.started_at, motion.duration)
+                .easing(motion.easing)
+                .sample(Instant::now());
+            if let Some(next) = sample.next_redraw_at {
+                context.request_redraw_in_at(bounds, next);
+            }
+            (change.from, sample.progress.clamp(0.0, 1.0))
+        });
+        let tokens = context.theme.segmented_control;
+        for (index, (item, target)) in self.items.iter().zip(segments).enumerate() {
+            let first = index == 0;
+            let last = index + 1 == self.items.len();
+            let gap = (group.spacing * 0.5).min(target.size.width * 0.25);
+            let leading_inset = if first { 0.0 } else { gap };
+            let trailing_inset = if last { 0.0 } else { gap };
+            let frame = Rect::new(
+                target.origin.x + leading_inset,
+                target.origin.y,
+                target.size.width - leading_inset - trailing_inset,
+                target.size.height,
+            );
+            let enabled = self.enabled && item.enabled;
+            let is_pressed = enabled && pressed == Some(index);
+            let checked = item.value == self.selection.get();
+            let full_radius = frame.size.width.min(frame.size.height) * 0.5;
+            let inner_radius = if is_pressed { group.pressed_inner_radius } else { group.inner_radius };
+            let resting = [
+                if first { full_radius } else { inner_radius },
+                if last { full_radius } else { inner_radius },
+                if last { full_radius } else { inner_radius },
+                if first { full_radius } else { inner_radius },
+            ];
+            let selected_amount = transition.map_or(f32::from(checked), |(previous, progress)| {
+                let from = f32::from(previous == item.value);
+                from + (f32::from(checked) - from) * progress
+            });
+            let radii = resting.map(|radius| {
+                if is_pressed { radius } else { radius + (full_radius - radius) * selected_amount }
+            });
+            let background = if !enabled {
+                context.theme.colors.text_primary.with_alpha(31)
+            } else {
+                let base = if checked { tokens.indicator_background } else { tokens.background };
+                let state_alpha = if is_pressed { 26 } else if item.interaction.is_hovered() { 20 } else { 0 };
+                tokens.foreground.with_alpha(state_alpha).over(base)
+            };
+            context.display_list.push(DrawCommand::FillRoundedCornersRect {
+                rect: frame, radii, color: background,
+            });
+            if enabled && item.interaction.is_focus_visible() {
+                context.display_list.push(DrawCommand::StrokeInsideRoundedCornersRect {
+                    rect: frame, radii, color: tokens.focus_ring, width: tokens.focus_ring_width,
+                });
+            }
+            self.item_button(item, context.theme).paint(target, context);
+        }
     }
 
     fn segment_centers(&self, segment_bounds: &[Rect]) -> Vec<f32> {
@@ -285,6 +370,10 @@ impl View for SegmentedControl {
         node.enabled = self.enabled;
         context.record_accessibility(node);
 
+        if let Some(group) = context.theme.segmented_control.connected {
+            self.paint_connected(bounds, group, context);
+            return;
+        }
         Rectangle::new()
             .color(RectangleColor::Custom(
                 context.theme.segmented_control.background,
@@ -415,6 +504,8 @@ impl View for SegmentedControl {
             }
         }
         let inset = context.theme().layout.segmented_control_inset;
+        let defer_selection = context.theme().motion.omochi.enabled
+            && context.theme().segmented_control.connected.is_none();
         let segment_bounds = self.segment_bounds(bounds, inset);
         let centers = self.segment_centers(&segment_bounds);
         let selected_index = self.selected_index(self.selection.get()).unwrap_or(0);
@@ -473,7 +564,7 @@ impl View for SegmentedControl {
                 let value = self.items[index].value;
                 if self.selection.get() != value {
                     self.interaction_state.selection_motion.publish_selection(
-                        &self.selection, value, context.theme().motion.omochi.enabled,
+                        &self.selection, value, defer_selection,
                     );
                     if let Some(on_change) = self.on_change.as_ref() {
                         (on_change.borrow_mut())(value);
@@ -505,7 +596,7 @@ impl View for SegmentedControl {
                 .selection_motion
                 .select(from_center, centers[index]);
             self.interaction_state.selection_motion.publish_selection(
-                &self.selection, self.items[index].value, context.theme().motion.omochi.enabled,
+                &self.selection, self.items[index].value, defer_selection,
             );
             if let Some(on_change) = self.on_change.as_ref() {
                 (on_change.borrow_mut())(self.items[index].value);
@@ -617,6 +708,35 @@ mod tests {
         assert!(list.commands().iter().any(|cmd| matches!(cmd,
             DrawCommand::FillRoundedRect { rect, .. } if *rect == expected)));
     }
+
+    #[test]
+    fn connected_selection_paints_individual_shapes_a_check_and_a_gap() {
+        let selection = State::new(1);
+        let view = SegmentedControl::new(selection.binding())
+            .item(0, "Light")
+            .item(1, "Dark")
+            .item(2, "System");
+        let theme = Theme::MATERIAL_LIGHT;
+        let mut text = TextMeasurer::new();
+        let mut list = crate::draw_command::DisplayList::new();
+        view.paint(
+            Rect::new(0.0, 0.0, 300.0, 36.0),
+            &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text),
+        );
+        let surfaces: Vec<_> = list.commands().iter().filter_map(|command| match command {
+            DrawCommand::FillRoundedCornersRect { rect, radii, color } => Some((rect, radii, color)),
+            _ => None,
+        }).collect();
+        assert_eq!(surfaces.len(), 3);
+        let (first, first_radii, _) = surfaces[0];
+        let (middle, middle_radii, middle_color) = surfaces[1];
+        assert!((middle.origin.x - first.origin.x - first.size.width - 2.0).abs() < 0.001);
+        assert!(first_radii[0] > first_radii[1]);
+        assert_eq!(*middle_radii, [middle.size.height / 2.0; 4]);
+        assert_eq!(*middle_color, theme.segmented_control.indicator_background);
+        assert_eq!(list.commands().iter().filter(|command| matches!(command, DrawCommand::DrawSvg { .. })).count(), 1);
+    }
+
     #[test]
     fn magnetic_center_clamps_to_reference_end_stops() {
         let centers = [70.0, 170.0, 270.0];
