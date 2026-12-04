@@ -686,6 +686,9 @@ pub struct ProgressBarTokens {
     pub fill: Color,
     pub disabled_fill: Color,
     pub radius: CornerRadius,
+    pub track_height: Option<f32>,
+    pub track_gap: f32,
+    pub stop_size: f32,
 }
 
 impl ProgressBarTokens {
@@ -696,6 +699,9 @@ impl ProgressBarTokens {
             fill: colors.accent,
             disabled_fill: colors.text_tertiary,
             radius: CornerRadius::Full,
+            track_height: None,
+            track_gap: 0.0,
+            stop_size: 0.0,
         }
     }
 }

@@ -57,6 +57,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "determinate-linear-progress"
+title = "Determinate linear progress renders its active segment, track gap, and endpoint in both appearances"
+reference = "https://m3.material.io/components/progress-indicators/overview"
+cargo_tests = [
+    "components::progress_bar::tests::material_linear_progress_separates_the_track_and_marks_the_endpoint",
+    "components::progress_bar::tests::extreme_and_invalid_progress_values_remain_bounded",
+]
+
+[[rule]]
 id = "guest-light"
 title = "The reviewed light OS image starts and desktop controls respond to input"
 reference = "https://m3.material.io/foundations/accessible-design/overview"

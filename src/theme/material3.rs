@@ -244,6 +244,9 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.tabs.tongue_width = 0.0;
     theme.card.background = roles.container_low;
     theme.progress_bar.track = roles.secondary_container;
+    theme.progress_bar.track_height = Some(4.0);
+    theme.progress_bar.track_gap = 4.0;
+    theme.progress_bar.stop_size = 4.0;
     theme.tooltip.background = roles.inverse_surface;
     theme.tooltip.foreground = roles.inverse_on_surface;
     theme.tooltip.shadow = ShadowStyle::None;
