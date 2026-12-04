@@ -72,6 +72,7 @@ reference = "https://developer.android.com/develop/ui/compose/components/progres
 cargo_tests = [
     "components::progress_bar::tests::indeterminate_progress_paints_two_moving_segments_with_clear_track_gaps",
     "components::progress_bar::tests::reduced_motion_indeterminate_progress_has_no_numeric_accessibility_value",
+    "components::progress_bar::motion::tests::emphasized_acceleration_uses_both_bezier_coordinates",
 ]
 
 [[rule]]

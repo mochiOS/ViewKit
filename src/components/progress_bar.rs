@@ -9,6 +9,7 @@ use crate::view::{Constraints, MeasureContext, PaintContext, View};
 use super::{Rectangle, RectangleColor};
 
 mod circular;
+mod motion;
 mod wave;
 
 pub struct ProgressBar {
@@ -150,7 +151,9 @@ impl View for ProgressBar {
         );
 
         let Some(progress) = progress else {
-            let segments = elapsed.map_or([(0.35, 0.65), (1.0, 1.0)], moving_segments);
+            let segments = elapsed.map_or([(0.35, 0.65), (1.0, 1.0)], |elapsed| {
+                motion::linear_segments(elapsed, tokens.linear_motion)
+            });
             paint_indeterminate(track, tokens, track_color, fill_color, segments, context);
             return;
         };
@@ -211,37 +214,6 @@ fn animation_time(bounds: Rect, context: &mut PaintContext<'_>) -> Duration {
     let origin = *ORIGIN.get_or_init(|| now);
     context.request_redraw_in_at(bounds, now + Duration::from_millis(16));
     now.saturating_duration_since(origin)
-}
-
-fn moving_segments(elapsed: Duration) -> [(f32, f32); 2] {
-    // Follow the plain indeterminate indicator's two Material keyframe pairs.
-    // https://android.googlesource.com/platform/frameworks/support/+/3a4444a5b801bb899ca38bb982b83be53c169090/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ProgressIndicator.kt
-    let phase = (elapsed.as_millis() % 1800) as f32;
-    let edge = |delay, duration, controls| animation_edge(phase, delay, duration, controls);
-    [
-        (edge(1267.0, 533.0, [0.1, 0.45]), edge(1000.0, 567.0, [0.0, 0.65])),
-        (edge(333.0, 850.0, [0.4, 1.0]), edge(0.0, 750.0, [0.2, 0.8])),
-    ]
-}
-
-fn animation_edge(phase: f32, delay: f32, duration: f32, x_controls: [f32; 2]) -> f32 {
-    let target = ((phase - delay) / duration).clamp(0.0, 1.0);
-    if target == 0.0 || target == 1.0 {
-        return target;
-    }
-    let (mut low, mut high) = (0.0, 1.0);
-    for _ in 0..12 {
-        let t = (low + high) * 0.5;
-        let inverse = 1.0 - t;
-        let x = 3.0 * inverse * t * (inverse * x_controls[0] + t * x_controls[1]) + t * t * t;
-        if x < target {
-            low = t;
-        } else {
-            high = t;
-        }
-    }
-    let t = (low + high) * 0.5;
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn paint_indeterminate(
@@ -419,14 +391,15 @@ mod tests {
 
     #[test]
     fn indeterminate_progress_paints_two_moving_segments_with_clear_track_gaps() {
-        let phase = |ms| moving_segments(Duration::from_millis(ms));
-        assert_eq!(phase(0), phase(1800));
+        let profile = Theme::MATERIAL_LIGHT.progress_bar.linear_motion;
+        let phase = |ms| motion::linear_segments(Duration::from_millis(ms), profile);
+        assert_eq!(phase(0), phase(1750));
         assert_eq!(phase(100)[0], (0.0, 0.0));
         assert!(phase(500)[1].0 < phase(500)[1].1);
         let segments = phase(1100);
         assert!(segments[0].0 < segments[0].1 && segments[0].1 < segments[1].0);
         assert!(segments[1].0 < segments[1].1);
-        for ms in 0..1800 {
+        for ms in 0..1750 {
             let [(a, b), (c, d)] = phase(ms);
             assert!([a, b, c, d].into_iter().all(|edge| (0.0..=1.0).contains(&edge)));
             assert!(a <= b && c <= d);

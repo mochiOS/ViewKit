@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::draw_command::DrawCommand;
 use crate::geometry::{Point, Rect};
-use crate::theme::{CircularProgressMotion, CircularProgressTokens, Color};
+use crate::theme::{CircularProgressTokens, Color};
 use crate::view::PaintContext;
 
 pub(super) fn paint(
@@ -30,25 +30,15 @@ pub(super) fn paint(
         ring.arc(-FRAC_PI_2 + sweep + gap, TAU - sweep - gap * 2.0, track, context);
         ring.arc(-FRAC_PI_2, sweep, indicator, context);
     } else {
-        if tokens.show_indeterminate_track {
-            ring.arc(0.0, TAU, track, context);
-        }
         let (start, sweep) = elapsed.map_or((-FRAC_PI_2, FRAC_PI_2), |elapsed| {
-            moving_arc(elapsed, tokens.motion)
+            super::motion::circular_arc(elapsed, tokens.motion)
         });
-        ring.arc(start + ring.stroke / diameter, sweep, indicator, context);
+        if tokens.show_indeterminate_track {
+            let gap = sweep.min(2.0 * (tokens.track_gap + ring.stroke) / diameter);
+            ring.arc(start + sweep + gap, TAU - sweep - gap * 2.0, track, context);
+        }
+        ring.arc(start, sweep, indicator, context);
     }
-}
-
-fn moving_arc(elapsed: Duration, motion: CircularProgressMotion) -> (f32, f32) {
-    let period = u128::from(motion.rotation_ms.max(1));
-    let rotation = elapsed.as_millis() / period % u128::from(motion.rotations_per_cycle.max(1));
-    let phase = (elapsed.as_millis() % period) as f32 / period as f32;
-    let head = motion.expansion_degrees * super::animation_edge(phase, 0.0, 0.5, motion.easing);
-    let tail = motion.expansion_degrees * super::animation_edge(phase, 0.5, 0.5, motion.easing);
-    let step = (motion.rotation_degrees + motion.expansion_degrees).rem_euclid(360.0);
-    let start = -90.0 + step * rotation as f32 + motion.rotation_degrees * phase + tail;
-    (start.to_radians(), (head - tail).max(0.1).to_radians())
 }
 
 #[derive(Clone, Copy)]
@@ -113,23 +103,27 @@ mod tests {
     #[test]
     fn circular_motion_expands_contracts_and_returns_to_its_start() {
         let motion = crate::theme::Theme::MATERIAL_LIGHT.progress_bar.circular.motion;
-        let arc = |ms| moving_arc(Duration::from_millis(ms), motion);
-        assert_eq!(arc(0), arc(6660));
-        assert!(arc(0).1 < arc(333).1);
-        assert!((arc(666).1 - 290.0_f32.to_radians()).abs() < 0.001);
-        assert!(arc(666).1 > arc(999).1);
-        assert!(arc(1331).1 < 0.01);
-        assert!(((arc(1331).0 - arc(1332).0).abs() - TAU).abs() < 0.025);
+        let arc = |ms| super::super::motion::circular_arc(Duration::from_millis(ms), motion);
+        let close = |left: f32, right: f32| assert!((left - right).abs() < 0.001, "{left} != {right}");
+        assert_eq!(arc(0), arc(6000));
+        close(arc(0).1, TAU * 0.1);
+        close(arc(150).0, 72.0_f32.to_radians());
+        close(arc(300).0, 144.0_f32.to_radians());
+        close(arc(600).0, 198.0_f32.to_radians());
+        close(arc(3000).1, TAU * 0.87);
+        assert!(arc(3000).1 > arc(4000).1);
+        close(arc(5999).1, TAU * 0.1);
+        assert!((arc(5999).0 - 4.0 * TAU).abs() < 0.004);
     }
 
     #[test]
     fn circular_motion_uses_the_active_provider() {
         let material = crate::theme::Theme::MATERIAL_LIGHT.progress_bar.circular;
         let omochi = crate::theme::Theme::LIGHT.progress_bar.circular;
-        let elapsed = Duration::from_millis(550);
+        let elapsed = Duration::from_millis(2000);
         assert_ne!(material.diameter, omochi.diameter);
-        let (_, material_sweep) = moving_arc(elapsed, material.motion);
-        let (_, omochi_sweep) = moving_arc(elapsed, omochi.motion);
+        let (_, material_sweep) = super::super::motion::circular_arc(elapsed, material.motion);
+        let (_, omochi_sweep) = super::super::motion::circular_arc(elapsed, omochi.motion);
         assert!(material_sweep > PI);
         assert!((omochi_sweep - FRAC_PI_2).abs() < f32::EPSILON);
     }

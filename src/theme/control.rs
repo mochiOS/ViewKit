@@ -680,12 +680,33 @@ pub struct StepperTokens {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProgressKeyframe {
+    pub delay_ms: u32,
+    pub duration_ms: u32,
+    pub easing: [f32; 4],
+}
+
+impl ProgressKeyframe {
+    pub(crate) const fn new(delay_ms: u32, duration_ms: u32, easing: [f32; 4]) -> Self {
+        Self { delay_ms, duration_ms, easing }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinearProgressMotion {
+    pub cycle_ms: u32,
+    /// Start and end keyframes for each moving segment, ordered left to right.
+    pub segments: [[ProgressKeyframe; 2]; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CircularProgressMotion {
-    pub rotation_ms: u32,
-    pub rotations_per_cycle: u32,
+    pub cycle_ms: u32,
     pub rotation_degrees: f32,
-    pub expansion_degrees: f32,
-    pub easing: [f32; 2],
+    pub turn_steps: u32,
+    pub turn_step_ms: u32,
+    pub sweep: [f32; 2],
+    pub contraction_easing: [f32; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -718,6 +739,7 @@ pub struct ProgressBarTokens {
     pub stop_size: f32,
     pub circular: CircularProgressTokens,
     pub linear_wave: Option<LinearProgressWave>,
+    pub linear_motion: LinearProgressMotion,
 }
 
 impl ProgressBarTokens {
@@ -732,17 +754,31 @@ impl ProgressBarTokens {
             track_gap: 0.0,
             stop_size: 0.0,
             linear_wave: None,
+            linear_motion: LinearProgressMotion {
+                cycle_ms: 1800,
+                segments: [
+                    [
+                        ProgressKeyframe::new(1267, 533, [0.1, 0.0, 0.45, 1.0]),
+                        ProgressKeyframe::new(1000, 567, [0.0, 0.0, 0.65, 1.0]),
+                    ],
+                    [
+                        ProgressKeyframe::new(333, 850, [0.4, 0.0, 1.0, 1.0]),
+                        ProgressKeyframe::new(0, 750, [0.2, 0.0, 0.8, 1.0]),
+                    ],
+                ],
+            },
             circular: CircularProgressTokens {
                 diameter: 32.0,
                 stroke_width: 3.0,
                 track_gap: 0.0,
                 show_indeterminate_track: true,
                 motion: CircularProgressMotion {
-                    rotation_ms: 1100,
-                    rotations_per_cycle: 1,
-                    rotation_degrees: 270.0,
-                    expansion_degrees: 90.0,
-                    easing: [0.4, 0.2],
+                    cycle_ms: 1100,
+                    rotation_degrees: 360.0,
+                    turn_steps: 0,
+                    turn_step_ms: 0,
+                    sweep: [0.25, 0.25],
+                    contraction_easing: [0.0, 0.0, 1.0, 1.0],
                 },
             },
         }

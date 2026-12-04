@@ -46,7 +46,9 @@ pub(super) fn paint(
     let segments = if let Some(progress) = progress {
         [(0.0, progress), (1.0, 1.0)]
     } else {
-        elapsed.map_or([(0.35, 0.65), (1.0, 1.0)], super::moving_segments)
+        elapsed.map_or([(0.35, 0.65), (1.0, 1.0)], |elapsed| {
+            super::motion::linear_segments(elapsed, tokens.linear_motion)
+        })
     };
 
     let mut track_start = 0.0_f32;

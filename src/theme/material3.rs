@@ -257,6 +257,16 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.progress_bar.track_height = Some(4.0);
     theme.progress_bar.track_gap = 4.0;
     theme.progress_bar.stop_size = 4.0;
+    // Expressive progress keyframes and easing from AndroidX Material 3 (tokens 41.1.19).
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ProgressIndicator.kt
+    let accelerate = [0.3, 0.0, 0.8, 0.15];
+    theme.progress_bar.linear_motion = super::LinearProgressMotion {
+        cycle_ms: 1750,
+        segments: [
+            [super::ProgressKeyframe::new(900, 850, accelerate), super::ProgressKeyframe::new(650, 850, accelerate)],
+            [super::ProgressKeyframe::new(250, 1000, accelerate), super::ProgressKeyframe::new(0, 1000, accelerate)],
+        ],
+    };
     theme.progress_bar.linear_wave = Some(super::LinearProgressWave {
         height: 10.0,
         wavelength: 40.0,
@@ -269,14 +279,13 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
         stroke_width: 4.0,
         track_gap: 4.0,
         show_indeterminate_track: false,
-        // The Material head and tail keyframes close their loop after the fifth rotation.
-        // https://android.googlesource.com/platform/frameworks/support/+/3a4444a5b801bb899ca38bb982b83be53c169090/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ProgressIndicator.kt
         motion: super::CircularProgressMotion {
-            rotation_ms: 1332,
-            rotations_per_cycle: 5,
-            rotation_degrees: 286.0,
-            expansion_degrees: 290.0,
-            easing: [0.4, 0.2],
+            cycle_ms: 6000,
+            rotation_degrees: 1080.0,
+            turn_steps: 4,
+            turn_step_ms: 300,
+            sweep: [0.1, 0.87],
+            contraction_easing: [0.2, 0.0, 0.0, 1.0],
         },
     };
     theme.tooltip.background = roles.inverse_surface;
