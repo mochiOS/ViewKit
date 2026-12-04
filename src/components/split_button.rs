@@ -1,11 +1,14 @@
 //! A primary action paired with a native menu of related commands.
-use super::{Button, ButtonInteractionState, ButtonSize, ButtonStyle, MenuButton, SymbolName};
+use super::{
+    Button, ButtonInteractionState, ButtonSize, ButtonStyle, MenuButton, Padding, SymbolName, Text,
+};
 use crate::{
     accessibility::{AccessibilityNode, AccessibilityRole},
     draw_command::DrawCommand,
     event::{EventContext, EventResult, ViewEvent},
     geometry::{Rect, Size},
     theme::{Color, ControlVisualState, ShadowStyle, Theme},
+    typography::TextAlignment,
     view::{Constraints, MeasureContext, PaintContext, View},
 };
 use std::{cell::RefCell, rc::Rc};
@@ -18,12 +21,24 @@ pub enum SplitButtonStyle {
     Tonal,
 }
 
+/// The design provider determines the dimensions and text treatment for each size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SplitButtonSize {
+    ExtraSmall,
+    #[default]
+    Small,
+    Medium,
+    Large,
+    ExtraLarge,
+}
+
 /// Two adjacent actions with independent pointer and keyboard targets.
 /// Retain and clone the instance to keep focus and the active menu across rebuilds.
 #[derive(Clone)]
 pub struct SplitButton {
     label: String,
     style: SplitButtonStyle,
+    size: SplitButtonSize,
     enabled: bool,
     interaction: ButtonInteractionState,
     action: Option<Rc<RefCell<Box<dyn FnMut()>>>>,
@@ -35,6 +50,7 @@ impl SplitButton {
         Self {
             label: label.into(),
             style: SplitButtonStyle::Filled,
+            size: SplitButtonSize::Small,
             enabled: true,
             interaction: ButtonInteractionState::new(),
             action: None,
@@ -44,6 +60,11 @@ impl SplitButton {
 
     pub fn style(mut self, style: SplitButtonStyle) -> Self {
         self.style = style;
+        self
+    }
+
+    pub fn size(mut self, size: SplitButtonSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -91,9 +112,25 @@ impl SplitButton {
 
     fn primary(&self, theme: &Theme) -> Button {
         let action = self.action.clone();
-        Button::with_interaction_and_label(self.interaction.clone(), self.label.clone())
+        let tokens = theme.button_design.split(theme, self.size);
+        let button = match tokens.label {
+            Some(label) => Button::with_interaction(self.interaction.clone())
+                .accessibility_label(self.label.clone())
+                .content_padding(false)
+                .content(Padding::only(0.0, label.end_padding, 0.0, label.start_padding).content(
+                    Text::label(self.label.clone())
+                        .font_size(label.style.size)
+                        .line_height(label.style.line_height)
+                        .weight(label.style.weight.0)
+                        .alignment(TextAlignment::Center)
+                        .single_line(true)
+                        .accessibility_hidden(true),
+                )),
+            None => Button::with_interaction_and_label(self.interaction.clone(), self.label.clone())
+                .size(self.size.omochi_size()),
+        };
+        button
             .style(self.label_style(theme, self.enabled))
-            .size(ButtonSize::Large)
             .enabled(self.enabled)
             .focus_ring(false)
             .shadow(ShadowStyle::None)
@@ -112,12 +149,12 @@ impl SplitButton {
     fn trigger(&self, theme: &Theme) -> Button {
         self.menu.split_trigger(
             self.label_style(theme, self.menu_enabled()),
-            theme.button_design.split(theme).trailing_icon,
+            theme.button_design.split(theme, self.size).trailing_icon,
         )
     }
 
-    fn bounds(bounds: Rect, theme: &Theme) -> [Rect; 2] {
-        let tokens = theme.button_design.split(theme);
+    fn bounds(&self, bounds: Rect, theme: &Theme) -> [Rect; 2] {
+        let tokens = theme.button_design.split(theme, self.size);
         let gap = tokens.gap.min(bounds.size.width.max(0.0));
         let width = (bounds.size.width - gap).max(0.0);
         let trailing = tokens.trailing_width.min(width * 0.5);
@@ -150,7 +187,17 @@ impl SplitButton {
             return;
         }
         let theme = context.theme;
-        let tokens = theme.button_design.split(theme);
+        let tokens = theme.button_design.split(theme, self.size);
+        let bounds = tokens.label.map_or(bounds, |label| {
+            let text_height = label.style.line_height * context.text_measurer.font_scale();
+            let height = tokens.height.max(text_height).min(bounds.size.height);
+            Rect::new(
+                bounds.origin.x,
+                bounds.origin.y + (bounds.size.height - height) / 2.0,
+                bounds.size.width,
+                height,
+            )
+        });
         interaction.set_enabled(enabled);
         let state = interaction.visual_state();
         let full = bounds.size.height.min(bounds.size.width) * 0.5;
@@ -201,23 +248,23 @@ impl SplitButton {
 
 impl View for SplitButton {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
-        let tokens = context.theme.button_design.split(context.theme);
+        let tokens = context.theme.button_design.split(context.theme, self.size);
         let menu_extent = tokens.trailing_width + tokens.gap;
         let label = self.primary(context.theme).measure(
             Constraints::loose(Size::new(
                 (constraints.maximum.width - menu_extent).max(0.0),
-                constraints.maximum.height,
+                f32::INFINITY,
             )),
             context,
         );
         constraints.constrain(Size::new(
-            label.width.max(tokens.trailing_width) + menu_extent,
-            label.height,
+            label.width.max(tokens.leading_minimum) + menu_extent,
+            label.height.max(tokens.height).max(tokens.minimum_target_height),
         ))
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
-        let [leading, trailing] = Self::bounds(bounds, context.theme);
+        let [leading, trailing] = self.bounds(bounds, context.theme);
         let mut group = AccessibilityNode::new(AccessibilityRole::Group, bounds);
         group.enabled = self.enabled;
         context.record_accessibility(group);
@@ -239,7 +286,7 @@ impl View for SplitButton {
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
-        let [leading, trailing] = Self::bounds(bounds, context.theme());
+        let [leading, trailing] = self.bounds(bounds, context.theme());
         let primary = self
             .primary(context.theme())
             .handle_event(leading, event, context);
@@ -280,11 +327,11 @@ mod tests {
     fn small_split_button_uses_connected_geometry_and_semantic_colors() {
         let bounds = Rect::new(0.0, 0.0, 144.0, 40.0);
         for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
-            let [leading, trailing] = SplitButton::bounds(bounds, &theme);
             for style in [SplitButtonStyle::Filled, SplitButtonStyle::Tonal] {
                 let split = SplitButton::new("Build", "Build options")
                     .style(style)
                     .option("Clean build", || {});
+                let [leading, trailing] = split.bounds(bounds, &theme);
                 let mut text = TextMeasurer::new();
                 let mut list = DisplayList::new();
                 let mut nodes = Vec::new();
@@ -316,6 +363,55 @@ mod tests {
     }
 
     #[test]
+    fn material_split_button_sizes_keep_visible_faces_and_hit_targets_distinct() {
+        let themes = [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK];
+        let sizes = [
+            (SplitButtonSize::ExtraSmall, 32.0, 48.0, 4.0),
+            (SplitButtonSize::Small, 40.0, 48.0, 4.0),
+            (SplitButtonSize::Medium, 56.0, 56.0, 4.0),
+            (SplitButtonSize::Large, 96.0, 96.0, 8.0),
+            (SplitButtonSize::ExtraLarge, 136.0, 136.0, 12.0),
+        ];
+        for theme in themes {
+            let mut text = TextMeasurer::new();
+            for (size, height, trailing_width, inner_radius) in sizes {
+                let split = SplitButton::new("Open", "Open options")
+                    .size(size)
+                    .option("Open a copy", || {});
+                let natural = split.measure(
+                    Constraints::loose(Size::new(600.0, 200.0)),
+                    &mut MeasureContext {
+                        theme: &theme,
+                        typography: &theme.typography,
+                        text_measurer: &mut text,
+                    },
+                );
+                assert_eq!(natural.height, f32::max(height, 48.0));
+                let bounds = Rect::new(0.0, 0.0, natural.width, natural.height);
+                let mut list = DisplayList::new();
+                let mut nodes = Vec::new();
+                split.paint(
+                    bounds,
+                    &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+                        .with_accessibility_nodes(&mut nodes),
+                );
+                let faces = faces(&list);
+                assert_eq!(faces.len(), 2);
+                for (face, _, _) in &faces {
+                    assert_eq!(face.size.height, height);
+                    assert_eq!(face.origin.y, (natural.height - height) / 2.0);
+                }
+                assert_eq!(faces[0].1[1], inner_radius);
+                assert_eq!(faces[1].1[0], inner_radius);
+                assert_eq!(faces[1].0.size.width, trailing_width);
+                assert_eq!(nodes[1].bounds.size.height, natural.height);
+                assert_eq!(nodes[2].bounds.size.height, natural.height);
+                assert_eq!(nodes[2].label.as_deref(), Some("Open options"));
+            }
+        }
+    }
+
+    #[test]
     fn split_button_keeps_the_primary_action_and_menu_independent() {
         let primary = Rc::new(Cell::new(0));
         let secondary = Rc::new(Cell::new(0));
@@ -328,7 +424,7 @@ mod tests {
         let theme = Theme::MATERIAL_LIGHT;
         let mut text = TextMeasurer::new();
         let bounds = Rect::new(0.0, 0.0, 144.0, 40.0);
-        let [_, trailing] = SplitButton::bounds(bounds, &theme);
+        let [_, trailing] = split.bounds(bounds, &theme);
         let mut context = EventContext::new(&theme, &theme.typography, &mut text);
         let position = Point::new(30.0, 20.0);
         split.handle_event(

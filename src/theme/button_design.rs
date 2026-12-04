@@ -1,6 +1,10 @@
 use super::{
     ButtonTokens, Color, ControlAppearance, ControlVisualState, CornerRadius, Motion, Theme,
 };
+use crate::{
+    components::{ButtonSize, SplitButtonSize},
+    typography::TextStyle,
+};
 
 /// Visual provider for ViewKit buttons. Input and accessibility stay on the button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13,11 +17,21 @@ pub enum ButtonDesign {
 
 pub(crate) struct SplitButtonTokens {
     pub gap: f32,
+    pub height: f32,
+    pub minimum_target_height: f32,
+    pub leading_minimum: f32,
     pub trailing_width: f32,
     pub trailing_icon: f32,
     pub outer_radius: CornerRadius,
     pub inner_radius: f32,
     pub active_inner_radius: f32,
+    pub label: Option<SplitButtonLabel>,
+}
+
+pub(crate) struct SplitButtonLabel {
+    pub start_padding: f32,
+    pub end_padding: f32,
+    pub style: TextStyle,
 }
 
 impl ButtonDesign {
@@ -46,17 +60,21 @@ impl ButtonDesign {
         }
     }
 
-    pub(crate) fn split(self, theme: &Theme) -> SplitButtonTokens {
+    pub(crate) fn split(self, theme: &Theme, size: SplitButtonSize) -> SplitButtonTokens {
         match self {
             Self::Omochi => SplitButtonTokens {
                 gap: theme.spacing.extra_small,
+                height: size.omochi_size().height(theme),
+                minimum_target_height: 0.0,
+                leading_minimum: theme.controls.touch_height,
                 trailing_width: theme.controls.touch_height,
                 trailing_icon: theme.layout.control_icon_size,
                 outer_radius: theme.button.radius,
                 inner_radius: theme.radius.small,
                 active_inner_radius: theme.radius.medium,
+                label: None,
             },
-            Self::Material3Expressive => super::material3::SMALL_SPLIT_BUTTON,
+            Self::Material3Expressive => super::material3::split_button(theme, size),
         }
     }
 
@@ -105,6 +123,16 @@ impl ButtonDesign {
                     border: Color::TRANSPARENT,
                 })
             }
+        }
+    }
+}
+
+impl SplitButtonSize {
+    pub(crate) const fn omochi_size(self) -> ButtonSize {
+        match self {
+            Self::ExtraSmall => ButtonSize::Small,
+            Self::Small => ButtonSize::Large,
+            Self::Medium | Self::Large | Self::ExtraLarge => ButtonSize::Touch,
         }
     }
 }

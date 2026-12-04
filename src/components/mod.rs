@@ -116,7 +116,7 @@ pub use range_slider::{RangeSlider, RangeSliderInteractionState};
 pub use rectangle::{BorderStyle, Rectangle, RectangleColor};
 pub use connected_button_group::ConnectedButtonGroup;
 pub use segment_control::{SegmentedControl, SegmentedControlInteractionState};
-pub use split_button::{SplitButton, SplitButtonStyle};
+pub use split_button::{SplitButton, SplitButtonSize, SplitButtonStyle};
 pub use slider::{Slider, SliderInteractionState, SliderStyle};
 pub use stepper::Stepper;
 pub use svg::{Svg, SvgContentMode};

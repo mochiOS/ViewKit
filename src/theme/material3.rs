@@ -12,21 +12,49 @@ use super::{
     MotionTokens, RadiusTokens, ShellTokens, ShadowStyle, Theme,
 };
 use crate::{
-    components::SymbolSet,
+    components::{SplitButtonSize, SymbolSet},
     typography::{FontFamily, FontWeight, TextStyle, Typography},
 };
 
 pub(super) const SMALL_RADIUS: f32 = 8.0;
 
-pub(super) const SMALL_SPLIT_BUTTON: super::button_design::SplitButtonTokens =
-    super::button_design::SplitButtonTokens {
-        gap: 2.0,
-        trailing_width: 48.0,
-        trailing_icon: 22.0,
-        outer_radius: CornerRadius::Full,
-        inner_radius: 4.0,
-        active_inner_radius: 12.0,
+pub(super) fn split_button(
+    theme: &Theme,
+    size: SplitButtonSize,
+) -> super::button_design::SplitButtonTokens {
+    use super::button_design::{SplitButtonLabel, SplitButtonTokens};
+    // AndroidX SplitButton tokens, v18_0_18. Typography follows ButtonDefaults.textStyleFor.
+    let (height, trailing_width, trailing_icon, (inner_radius, active_inner_radius), padding) =
+        match size {
+            SplitButtonSize::ExtraSmall => (32.0, 48.0, 22.0, (4.0, 8.0), (12.0, 10.0)),
+            SplitButtonSize::Small => (40.0, 48.0, 22.0, (4.0, 12.0), (16.0, 12.0)),
+            SplitButtonSize::Medium => (56.0, 56.0, 26.0, (4.0, 12.0), (24.0, 24.0)),
+            SplitButtonSize::Large => (96.0, 96.0, 38.0, (8.0, 20.0), (48.0, 48.0)),
+            SplitButtonSize::ExtraLarge => (136.0, 136.0, 50.0, (12.0, 20.0), (64.0, 64.0)),
+        };
+    let label_style = match size {
+        SplitButtonSize::ExtraSmall | SplitButtonSize::Small => theme.typography.label,
+        SplitButtonSize::Medium => theme.typography.title_medium,
+        SplitButtonSize::Large => style(24.0, 32.0, FontWeight::REGULAR, 0.0),
+        SplitButtonSize::ExtraLarge => style(32.0, 40.0, FontWeight::REGULAR, 0.0),
     };
+    SplitButtonTokens {
+        gap: 2.0,
+        height,
+        minimum_target_height: 48.0,
+        leading_minimum: 48.0,
+        trailing_width,
+        trailing_icon,
+        outer_radius: CornerRadius::Full,
+        inner_radius,
+        active_inner_radius,
+        label: Some(SplitButtonLabel {
+            start_padding: padding.0,
+            end_padding: padding.1,
+            style: label_style,
+        }),
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Roles {
