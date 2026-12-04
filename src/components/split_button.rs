@@ -1,4 +1,5 @@
 //! A primary action paired with a native menu of related commands.
+use super::button_feedback::ButtonFeedback;
 use super::{
     Button, ButtonInteractionState, ButtonSize, ButtonStyle, MenuButton, Padding, SymbolName, Text,
 };
@@ -11,7 +12,7 @@ use crate::{
     typography::TextAlignment,
     view::{Constraints, MeasureContext, PaintContext, View},
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
 /// Color emphasis for the two faces of a split button.
 #[derive(Clone, Copy, Default)]
@@ -41,6 +42,7 @@ pub struct SplitButton {
     size: SplitButtonSize,
     enabled: bool,
     interaction: ButtonInteractionState,
+    face_motion: [ButtonFeedback; 2],
     action: Option<Rc<RefCell<Box<dyn FnMut()>>>>,
     menu: MenuButton,
 }
@@ -53,6 +55,7 @@ impl SplitButton {
             size: SplitButtonSize::Small,
             enabled: true,
             interaction: ButtonInteractionState::new(),
+            face_motion: Default::default(),
             action: None,
             menu: MenuButton::new(options_label, SymbolName::ChevronDown).size(ButtonSize::Large),
         }
@@ -200,26 +203,10 @@ impl SplitButton {
         });
         interaction.set_enabled(enabled);
         let state = interaction.visual_state();
-        let full = bounds.size.height.min(bounds.size.width) * 0.5;
-        let outer =
-            tokens
-                .outer_radius
-                .resolve(&theme.radius, bounds.size.width, bounds.size.height);
-        let inner = if matches!(
-            state,
-            ControlVisualState::Hovered | ControlVisualState::Pressed
-        ) {
-            tokens.active_inner_radius.min(full)
-        } else {
-            tokens.inner_radius.min(full)
-        };
-        let radii = if trailing && self.menu.is_open() {
-            [outer; 4]
-        } else if trailing {
-            [inner, outer, outer, inner]
-        } else {
-            [outer, inner, inner, outer]
-        };
+        let (radii, next) = self.corner_radii(bounds, trailing, state, theme, Instant::now());
+        if let Some(next) = next {
+            context.request_redraw_in_at(bounds, next);
+        }
         let color = if enabled {
             self.face_style().resolve(theme, state).background
         } else {
@@ -243,6 +230,42 @@ impl SplitButton {
                     width: tokens.focus_ring_width,
                 });
         }
+    }
+
+    fn corner_radii(
+        &self,
+        bounds: Rect,
+        trailing: bool,
+        state: ControlVisualState,
+        theme: &Theme,
+        now: Instant,
+    ) -> ([f32; 4], Option<Instant>) {
+        let tokens = theme.button_design.split(theme, self.size);
+        let limit = bounds.size.height.min(bounds.size.width) * 0.5;
+        let outer = tokens
+            .outer_radius
+            .resolve(&theme.radius, bounds.size.width, bounds.size.height);
+        let target = if trailing && self.menu.is_open() {
+            outer
+        } else if matches!(state, ControlVisualState::Hovered | ControlVisualState::Pressed) {
+            tokens.active_inner_radius
+        } else {
+            tokens.inner_radius
+        }
+        .min(limit);
+        let (inner, next) = theme
+            .button_design
+            .shape_motion(theme)
+            .map_or((target, None), |motion| {
+                self.face_motion[usize::from(trailing)].animate_radius(target, motion, now)
+            });
+        let inner = inner.clamp(0.0, limit);
+        let radii = if trailing {
+            [inner, outer, outer, inner]
+        } else {
+            [outer, inner, inner, outer]
+        };
+        (radii, next)
     }
 }
 
@@ -409,6 +432,35 @@ mod tests {
                 assert_eq!(nodes[2].label.as_deref(), Some("Open options"));
             }
         }
+    }
+
+    #[test]
+    fn material_split_button_morphs_inner_corners_and_honors_reduced_motion() {
+        let split = SplitButton::new("Open", "Open options");
+        let theme = Theme::MATERIAL_LIGHT;
+        let rect = Rect::new(0.0, 0.0, 96.0, 40.0);
+        let now = Instant::now();
+        let (rest, _) = split.corner_radii(rect, false, ControlVisualState::Rest, &theme, now);
+        let (first, next) = split.corner_radii(rect, false, ControlVisualState::Pressed, &theme, now);
+        let (last, pending) = split.corner_radii(
+            rect,
+            false,
+            ControlVisualState::Pressed,
+            &theme,
+            now + 2 * theme.motion.toggle.duration,
+        );
+        assert_eq!(rest, [20.0, 4.0, 4.0, 20.0]);
+        assert_eq!(first, rest);
+        assert!(next.is_some());
+        assert_eq!(last, [20.0, 12.0, 12.0, 20.0]);
+        assert!(pending.is_none());
+
+        let mut reduced = theme;
+        reduced.motion = reduced.motion.reduced();
+        let (instant, pending) =
+            split.corner_radii(rect, false, ControlVisualState::Rest, &reduced, now);
+        assert_eq!(instant, rest);
+        assert!(pending.is_none());
     }
 
     #[test]

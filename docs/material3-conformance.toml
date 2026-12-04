@@ -149,6 +149,12 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "split-button-shape-motion"
+title = "Split button inner corners morph on press and respond immediately with reduced motion"
+reference = "https://developer.android.com/develop/ui/compose/components/split-button"
+cargo_tests = ["components::split_button::tests::material_split_button_morphs_inner_corners_and_honors_reduced_motion"]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
