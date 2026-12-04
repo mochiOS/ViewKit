@@ -1,7 +1,12 @@
+use std::{cell::Cell, rc::Rc};
+
+use crate::accessibility::{AccessibilityIdentity, AccessibilityNode, AccessibilityRole};
 use crate::draw_command::DrawCommand;
 use crate::edge_insets::EdgeInsets;
 use crate::event::{EventContext, EventResult, ViewEvent};
-use crate::geometry::{Rect, Size};
+use crate::geometry::{Point, Rect, Size};
+use crate::platform::{CursorIcon, Key, PointerButton, TouchPhase};
+use crate::state::State;
 use crate::theme::Theme;
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
@@ -16,6 +21,54 @@ pub struct NavigationSplitView<Sidebar, Detail> {
     shows_divider: bool,
     detail_owns_surface: bool,
     sidebar_placement: SidebarPlacement,
+    resize: Option<(SidebarResizeState, String)>,
+}
+
+/// Retained width preference and focus for an interactive split separator.
+#[derive(Clone)]
+pub struct SidebarResizeState {
+    width: State<Option<f32>>,
+    interaction: Rc<ResizeInteraction>,
+}
+
+#[derive(Default)]
+struct ResizeInteraction {
+    identity: AccessibilityIdentity,
+    focused: Cell<bool>,
+    hovered: Cell<bool>,
+    drag: Cell<Option<ResizeDrag>>,
+    restore_width: Cell<Option<f32>>,
+}
+
+#[derive(Clone, Copy)]
+struct ResizeDrag {
+    touch: Option<u64>,
+    origin_x: f32,
+    width: f32,
+    prior_preference: Option<f32>,
+}
+
+impl SidebarResizeState {
+    pub fn new(preferred_width: Option<f32>) -> Self {
+        Self {
+            width: State::new(
+                preferred_width
+                    .filter(|width| width.is_finite())
+                    .map(sanitize),
+            ),
+            interaction: Rc::default(),
+        }
+    }
+
+    pub fn preferred_width(&self) -> Option<f32> {
+        self.width.get()
+    }
+}
+
+impl Default for SidebarResizeState {
+    fn default() -> Self {
+        Self::new(None)
+    }
 }
 
 /// The edge used for a split view's sidebar or inspector.
@@ -65,6 +118,7 @@ impl<Sidebar, Detail> NavigationSplitView<Sidebar, Detail> {
             shows_divider: true,
             detail_owns_surface: false,
             sidebar_placement: SidebarPlacement::Leading,
+            resize: None,
         }
     }
 
@@ -99,6 +153,17 @@ impl<Sidebar, Detail> NavigationSplitView<Sidebar, Detail> {
             ideal: Some(ideal),
             maximum,
         })
+    }
+
+    /// Makes a flexible sidebar adjustable with the mouse, touch, and keyboard.
+    /// Retain `state` when rebuilding the view. The name describes the pane being resized.
+    pub fn resizable_sidebar(
+        mut self,
+        state: SidebarResizeState,
+        accessible_name: impl Into<String>,
+    ) -> Self {
+        self.resize = Some((state, accessible_name.into()));
+        self
     }
 
     /// Reserves this much width for the detail region before shrinking the
@@ -172,28 +237,216 @@ impl<Sidebar, Detail> NavigationSplitView<Sidebar, Detail> {
     }
 
     fn resolved_sidebar_width(&self, available_width: f32, theme: &Theme) -> f32 {
-        let available_width = sanitize(available_width);
-        let divider = self.resolved_divider_width(theme).min(available_width);
-        let room_before_detail = (available_width - divider - self.minimum_detail_width).max(0.0);
+        let usable = (sanitize(available_width) - self.resolved_divider_width(theme)).max(0.0);
         match self.sidebar_width {
-            SidebarWidth::Fixed(width) => width.min((available_width - divider).max(0.0)),
+            SidebarWidth::Fixed(width) => width.min(usable),
             SidebarWidth::Flexible {
                 minimum,
                 ideal,
                 maximum,
             } => {
-                let minimum = sanitize(minimum);
-                let maximum = sanitize(maximum).max(minimum);
-                let ideal = ideal
+                let (minimum, maximum) = self.flexible_limits(usable, minimum, maximum);
+                self.resize
+                    .as_ref()
+                    .and_then(|(state, _)| state.preferred_width())
+                    .or(ideal)
                     .unwrap_or(theme.layout.navigation_sidebar_width)
-                    .clamp(minimum, maximum);
-                ideal.min(
-                    room_before_detail
-                        .max(minimum)
-                        .min(available_width - divider),
-                )
+                    .clamp(minimum, maximum)
             }
         }
+    }
+
+    fn flexible_limits(&self, usable: f32, minimum: f32, maximum: f32) -> (f32, f32) {
+        let limit = (usable - self.minimum_detail_width)
+            .max(minimum)
+            .min(usable);
+        (minimum.min(limit), maximum.min(limit))
+    }
+
+    fn resize_limits(&self, bounds: Rect, divider: Rect) -> Option<(f32, f32)> {
+        let SidebarWidth::Flexible {
+            minimum, maximum, ..
+        } = self.sidebar_width
+        else {
+            return None;
+        };
+        let (minimum, maximum) =
+            self.flexible_limits(bounds.size.width - divider.size.width, minimum, maximum);
+        (maximum > minimum && !divider.is_empty()).then_some((minimum, maximum))
+    }
+
+    fn resize_handle(bounds: Rect, divider: Rect, extra: f32) -> Rect {
+        Rect::new(
+            divider.origin.x - extra,
+            divider.origin.y,
+            divider.size.width + 2.0 * extra,
+            divider.size.height,
+        )
+        .intersection(bounds)
+        .unwrap_or(divider)
+    }
+
+    fn direction(&self) -> f32 {
+        match self.sidebar_placement {
+            SidebarPlacement::Leading => 1.0,
+            SidebarPlacement::Trailing => -1.0,
+        }
+    }
+
+    fn handle_resize(
+        &self,
+        bounds: Rect,
+        sidebar: Rect,
+        divider: Rect,
+        event: &ViewEvent,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        let (Some((state, _)), Some((minimum, maximum))) =
+            (&self.resize, self.resize_limits(bounds, divider))
+        else {
+            return EventResult::Ignored;
+        };
+        let interaction = &state.interaction;
+        let handle = Self::resize_handle(bounds, divider, context.theme().spacing.medium);
+        let touch_handle =
+            Self::resize_handle(bounds, divider, context.theme().controls.touch_height * 0.5);
+        let inside = |point: Point| handle.contains(point);
+        let width = sidebar.size.width;
+        let redraw = |context: &mut EventContext<'_>| context.request_redraw_in(bounds);
+        let set_width = |value: f32, context: &mut EventContext<'_>| {
+            if state
+                .width
+                .set_if_changed(Some(value.clamp(minimum, maximum)))
+            {
+                redraw(context);
+            }
+        };
+        let start = |position: Point, touch: Option<u64>| {
+            interaction.restore_width.set(None);
+            interaction.drag.set(Some(ResizeDrag {
+                touch,
+                origin_x: position.x,
+                width,
+                prior_preference: state.preferred_width(),
+            }));
+        };
+        let update_drag = |drag: ResizeDrag, position: Point, context: &mut EventContext<'_>| {
+            let next = (drag.width + (position.x - drag.origin_x) * self.direction())
+                .clamp(minimum, maximum);
+            if next == drag.width {
+                if state.width.set_if_changed(drag.prior_preference) {
+                    redraw(context);
+                }
+            } else {
+                set_width(next, context);
+            }
+        };
+        match *event {
+            ViewEvent::KeyboardFocusRequested { bounds: target } => {
+                let focused = target == Some(touch_handle);
+                if interaction.focused.replace(focused) != focused {
+                    redraw(context);
+                }
+                return EventResult::Ignored;
+            }
+            ViewEvent::FocusChanged { focused: false } | ViewEvent::PointerLeft => {
+                let lost_focus = matches!(event, ViewEvent::FocusChanged { .. })
+                    && interaction.focused.replace(false);
+                let hovered = interaction.hovered.replace(false);
+                if interaction.drag.take().is_some() || hovered || lost_focus {
+                    redraw(context);
+                }
+                return EventResult::Ignored;
+            }
+            ViewEvent::PointerFocusRequested { position } if inside(position) => {
+                return EventResult::Consumed;
+            }
+            ViewEvent::PointerPressed {
+                position,
+                button: PointerButton::Primary,
+            } if inside(position) => {
+                start(position, None);
+                context.request_keyboard_focus(touch_handle);
+                context.set_cursor(CursorIcon::EwResize);
+                redraw(context);
+            }
+            ViewEvent::PointerMoved { position } => {
+                let hovered = inside(position);
+                let was_hovered = interaction.hovered.replace(hovered);
+                if was_hovered != hovered {
+                    redraw(context);
+                }
+                if let Some(drag) = interaction.drag.get().filter(|drag| drag.touch.is_none()) {
+                    update_drag(drag, position, context);
+                } else if !hovered {
+                    if was_hovered {
+                        context.set_cursor(CursorIcon::Default);
+                    }
+                    return EventResult::Ignored;
+                }
+                context.set_cursor(CursorIcon::EwResize);
+            }
+            ViewEvent::PointerReleased {
+                position,
+                button: PointerButton::Primary,
+            } if let Some(drag) = interaction.drag.get().filter(|drag| drag.touch.is_none()) => {
+                update_drag(drag, position, context);
+                interaction.drag.set(None);
+                redraw(context);
+            }
+            ViewEvent::Touch {
+                id,
+                phase: TouchPhase::Started,
+                position,
+            } if interaction.drag.get().is_none() && touch_handle.contains(position) => {
+                start(position, Some(id));
+                redraw(context);
+            }
+            ViewEvent::Touch {
+                id,
+                phase,
+                position,
+            } if let Some(drag) = interaction.drag.get().filter(|drag| drag.touch == Some(id)) => {
+                match phase {
+                    TouchPhase::Moved => update_drag(drag, position, context),
+                    TouchPhase::Ended => {
+                        update_drag(drag, position, context);
+                        interaction.drag.set(None);
+                        redraw(context);
+                    }
+                    TouchPhase::Cancelled => {
+                        state.width.set_if_changed(drag.prior_preference);
+                        interaction.drag.set(None);
+                        redraw(context);
+                    }
+                    TouchPhase::Started => return EventResult::Ignored,
+                }
+            }
+            ViewEvent::KeyPressed { key, .. } if interaction.focused.get() => {
+                let step = context.theme().spacing.medium * self.direction();
+                let next = match key {
+                    Key::ArrowLeft => width - step,
+                    Key::ArrowRight => width + step,
+                    Key::Home => minimum,
+                    Key::End => maximum,
+                    Key::Enter => {
+                        if width > minimum {
+                            interaction.restore_width.set(Some(width));
+                            minimum
+                        } else {
+                            interaction.restore_width.take().unwrap_or(maximum)
+                        }
+                    }
+                    _ => return EventResult::Ignored,
+                };
+                if key != Key::Enter {
+                    interaction.restore_width.set(None);
+                }
+                set_width(next, context);
+            }
+            _ => return EventResult::Ignored,
+        }
+        EventResult::Consumed
     }
 
     fn regions(bounds: Rect, sidebar_width: f32, divider_width: f32) -> (Rect, Rect, Rect) {
@@ -297,6 +550,23 @@ impl<Sidebar: View, Detail: View> View for NavigationSplitView<Sidebar, Detail> 
             Self::sidebar_content(sidebar, self.resolved_insets(context.theme)),
             context,
         );
+        if let (Some((state, label)), Some((minimum, maximum))) =
+            (&self.resize, self.resize_limits(bounds, divider))
+        {
+            let interaction = &state.interaction;
+            let mut separator = AccessibilityNode::new(
+                AccessibilityRole::Separator,
+                Self::resize_handle(bounds, divider, context.theme.controls.touch_height * 0.5),
+            );
+            separator.identity = Some(interaction.identity);
+            separator.label = Some(label.clone());
+            separator.focusable = true;
+            separator.focused = interaction.focused.get();
+            separator.numeric_value = Some(sidebar.size.width);
+            separator.numeric_minimum = Some(minimum);
+            separator.numeric_maximum = Some(maximum);
+            context.record_accessibility(separator);
+        }
         // The enclosing app surface supplies toolbar/footer adjacency even
         // when this split is nested in a stack or another layout wrapper.
         Rectangle::new()
@@ -309,6 +579,17 @@ impl<Sidebar: View, Detail: View> View for NavigationSplitView<Sidebar, Detail> 
                 self.detail.paint(detail, context)
             });
         }
+        if let Some((state, _)) = &self.resize
+            && self.resize_limits(bounds, divider).is_some()
+            && (state.interaction.hovered.get()
+                || state.interaction.focused.get()
+                || state.interaction.drag.get().is_some())
+        {
+            context.display_list.push(DrawCommand::FillRect {
+                rect: Self::resize_handle(bounds, divider, context.theme.divider.thickness),
+                color: context.theme.colors.focus_ring,
+            });
+        }
     }
 
     fn handle_event(
@@ -317,7 +598,11 @@ impl<Sidebar: View, Detail: View> View for NavigationSplitView<Sidebar, Detail> 
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
-        let (sidebar, _, detail) = self.content_regions(bounds, context.theme);
+        let (sidebar, divider, detail) = self.content_regions(bounds, context.theme);
+        let resize = self.handle_resize(bounds, sidebar, divider, event, context);
+        if resize.is_consumed() {
+            return resize;
+        }
         let sidebar = Self::sidebar_content(sidebar, self.resolved_insets(context.theme));
 
         if event.requires_broadcast() {
@@ -508,6 +793,119 @@ mod tests {
         assert_eq!(list.commands().iter().filter(|command| matches!(command,
             DrawCommand::FillRect { rect, .. } if *rect == Rect::new(theme.layout.navigation_sidebar_width, 0.0, theme.divider.thickness, 600.0)
         )).count(), 1);
+    }
+
+    #[test]
+    fn resizable_separator_supports_keyboard_pointer_and_cancelled_touch_in_both_placements() {
+        use crate::{
+            event::EventDispatcher,
+            platform::{ButtonState, KeyModifiers, PlatformEvent},
+        };
+
+        let bounds = Rect::new(10.0, 20.0, 900.0, 420.0);
+        let narrow = Rect::new(10.0, 20.0, 600.0, 420.0);
+        for (theme, placement, sign) in [
+            (Theme::MATERIAL_LIGHT, SidebarPlacement::Leading, 1.0),
+            (Theme::MATERIAL_DARK, SidebarPlacement::Trailing, -1.0),
+        ] {
+            let state = SidebarResizeState::default();
+            let view = NavigationSplitView::new(
+                Recorder(Rc::new(Cell::new(None))),
+                Recorder(Rc::new(Cell::new(None))),
+            )
+            .sidebar_placement(placement)
+            .flexible_sidebar(160.0, 240.0, 340.0)
+            .minimum_detail_width(420.0)
+            .resizable_sidebar(state.clone(), "Navigation pane");
+            let mut dispatcher = EventDispatcher::new();
+            let mut text = TextMeasurer::new();
+            let mut list = DisplayList::new();
+            let mut nodes = Vec::new();
+            view.paint(
+                bounds,
+                &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+                    .with_accessibility_nodes(&mut nodes),
+            );
+            let separator = nodes
+                .iter()
+                .find(|node| node.role == AccessibilityRole::Separator)
+                .unwrap();
+            assert!(separator.focusable);
+            assert_eq!(separator.label.as_deref(), Some("Navigation pane"));
+            assert_eq!(separator.bounds.size.width, 49.0);
+            assert_eq!(
+                (
+                    separator.numeric_minimum,
+                    separator.numeric_value,
+                    separator.numeric_maximum
+                ),
+                (Some(160.0), Some(240.0), Some(340.0))
+            );
+
+            let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+            dispatcher.dispatch(&view, bounds, &PlatformEvent::Focused(true), &mut context);
+            dispatcher.set_accessibility_nodes(&nodes);
+            let keyboard = |key| PlatformEvent::KeyPressed {
+                key,
+                modifiers: KeyModifiers::default(),
+            };
+            for key in [Key::Tab, Key::ArrowRight] {
+                dispatcher.dispatch(&view, bounds, &keyboard(key), &mut context);
+            }
+            let adjusted = 240.0 + theme.spacing.medium * sign;
+            assert_eq!(state.preferred_width(), Some(adjusted));
+            dispatcher.dispatch(&view, bounds, &keyboard(Key::Enter), &mut context);
+            assert_eq!(state.preferred_width(), Some(160.0));
+            dispatcher.dispatch(&view, bounds, &keyboard(Key::Enter), &mut context);
+            assert_eq!(state.preferred_width(), Some(adjusted));
+            dispatcher.dispatch(&view, bounds, &keyboard(Key::End), &mut context);
+            assert_eq!(view.content_regions(narrow, &theme).2.size.width, 420.0);
+            assert_eq!(view.content_regions(bounds, &theme).0.size.width, 340.0);
+
+            let divider = view.content_regions(bounds, &theme).1;
+            let x = divider.origin.x + divider.size.width * 0.5;
+            for event in [
+                PlatformEvent::PointerMoved { x, y: 80.0 },
+                PlatformEvent::PointerButton {
+                    button: PointerButton::Primary,
+                    state: ButtonState::Pressed,
+                },
+                PlatformEvent::PointerMoved {
+                    x: x - 60.0 * sign,
+                    y: 80.0,
+                },
+                PlatformEvent::PointerButton {
+                    button: PointerButton::Primary,
+                    state: ButtonState::Released,
+                },
+            ] {
+                dispatcher.dispatch(&view, bounds, &event, &mut context);
+            }
+            assert_eq!(state.preferred_width(), Some(280.0));
+
+            let divider = view.content_regions(bounds, &theme).1;
+            let x = divider.origin.x + divider.size.width * 0.5;
+            let touch = |phase, x| PlatformEvent::Touch {
+                id: 22,
+                phase,
+                x,
+                y: 90.0,
+            };
+            for event in [
+                touch(TouchPhase::Started, x),
+                touch(TouchPhase::Moved, x - 35.0 * sign),
+            ] {
+                dispatcher.dispatch(&view, bounds, &event, &mut context);
+            }
+            assert_eq!(state.preferred_width(), Some(245.0));
+            dispatcher.dispatch(
+                &view,
+                bounds,
+                &touch(TouchPhase::Cancelled, x - 35.0 * sign),
+                &mut context,
+            );
+            assert_eq!(state.preferred_width(), Some(280.0));
+        }
     }
 }
 

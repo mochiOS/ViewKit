@@ -120,14 +120,48 @@ id = "guest-light"
 title = "The reviewed light OS image starts and desktop controls respond to input"
 reference = "https://m3.material.io/foundations/accessible-design/overview"
 lab_profile = "light-material"
-checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-escape", "settings", "files-and-settings", "settings-resized"]
+boot_appearance = "light-material"
+require_kvm = true
+checkpoints = [
+    "sign-in", "desktop", "network-detail", "control-center", "back-escape", "settings",
+    "files-and-settings", "settings-refocused", "settings-resized", "keyboard-launcher",
+    "keyboard-terminal-query", "keyboard-terminal", "keyboard-terminal-output",
+]
 
 [[rule]]
 id = "guest-dark"
 title = "The reviewed dark OS image starts and desktop controls respond to input"
 reference = "https://m3.material.io/foundations/accessible-design/overview"
 lab_profile = "dark-material"
-checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-escape", "settings", "files-and-settings", "settings-resized"]
+boot_appearance = "dark-material"
+require_kvm = true
+checkpoints = [
+    "sign-in", "desktop", "network-detail", "control-center", "back-escape", "settings",
+    "files-and-settings", "settings-refocused", "settings-resized", "keyboard-launcher",
+    "keyboard-terminal-query", "keyboard-terminal", "keyboard-terminal-output",
+]
+
+[[rule]]
+id = "native-window-resize-light"
+title = "The light Settings content follows the frame after an edge drag and the close control stays usable"
+reference = "https://m3.material.io/foundations/accessible-design/overview"
+lab_profile = "light-material"
+lab_directory = "verified-edge-resize-light-material"
+boot_appearance = "light-material"
+require_kvm = true
+resize_drag_pixels = 108
+checkpoints = ["settings", "settings-resized", "settings-resized-content", "resized-settings-closed"]
+
+[[rule]]
+id = "native-window-resize-dark"
+title = "The dark Settings content follows the frame after an edge drag and the close control stays usable"
+reference = "https://m3.material.io/foundations/accessible-design/overview"
+lab_profile = "dark-material"
+lab_directory = "verified-edge-resize-dark-material"
+boot_appearance = "dark-material"
+require_kvm = true
+resize_drag_pixels = 108
+checkpoints = ["settings", "settings-resized", "settings-resized-content", "resized-settings-closed"]
 
 [[rule]]
 id = "connected-multiple-selection"
@@ -198,10 +232,43 @@ reference = "https://developer.android.com/reference/kotlin/androidx/compose/mat
 cargo_tests = ["components::navigation_destinations::tests::material_navigation_rails_and_standard_drawer_share_selection_and_input"]
 
 [[rule]]
+id = "modal-navigation-drawer"
+title = "The modal drawer applies the Material overlay palette, isolates input and focus, and honors reduced motion"
+reference = "https://developer.android.com/reference/kotlin/androidx/compose/material3/ModalNavigationDrawer.composable"
+cargo_tests = [
+    "components::modal_navigation_drawer::tests::modal_drawer_uses_material_tokens_and_isolates_pointer_touch_and_focus",
+    "components::modal_navigation_drawer::tests::modal_drawer_motion_reverses_at_the_same_position",
+]
+
+[[rule]]
+id = "modal-navigation-drawer-gestures"
+title = "A modal drawer follows horizontal touch, settles by position or release velocity, and avoids accidental activation"
+reference = "https://android.googlesource.com/platform/frameworks/support/%2B/b976b3b88e7acea5c0023c93c7b2d08822d9e576/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/NavigationDrawer.kt"
+cargo_tests = [
+    "components::modal_navigation_drawer::tests::modal_drawer_touch_swipes_are_reversible_and_do_not_activate_items",
+    "components::modal_navigation_drawer::tests::modal_drawer_uses_position_or_release_velocity_to_select_an_anchor",
+]
+
+[[rule]]
+id = "modal-wide-navigation-rail"
+title = "The modal wide rail keeps the body geometry, applies the overlay shape, and restricts focus and touch"
+reference = "https://developer.android.com/reference/kotlin/androidx/compose/material3/ModalWideNavigationRail.composable"
+cargo_tests = [
+    "components::modal_navigation_drawer::tests::modal_wide_rail_keeps_body_geometry_and_restricts_focus",
+    "components::modal_navigation_drawer::tests::standalone_wide_rail_slides_with_touch_and_clamps_expanded_width",
+]
+
+[[rule]]
+id = "resizable-split-view"
+title = "The desktop split separator exposes a named range and keeps its width preference across mouse, touch, and keyboard input"
+reference = "https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/"
+cargo_tests = ["components::navigation_split_view::tests::resizable_separator_supports_keyboard_pointer_and_cancelled_touch_in_both_placements"]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for animated and modal navigation variants."
+missing = "The rest of the component inventory still needs independent state, geometry, and interaction checks, including tables, trees, and file dialogs."
 
 [[rule]]
 id = "standard-app-coverage"

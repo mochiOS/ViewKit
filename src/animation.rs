@@ -277,6 +277,20 @@ pub struct VisibilityTransition {
 }
 
 impl VisibilityTransition {
+    pub(crate) fn settle_from(
+        &mut self,
+        progress: f32,
+        visible: bool,
+        motion: crate::theme::Motion,
+        now: Instant,
+    ) {
+        self.from = sanitize_progress(progress);
+        self.visible = visible;
+        let target = if visible { 1.0 } else { 0.0 };
+        self.started_at = (self.from != target).then_some(now);
+        self.motion = self.started_at.map(|_| motion);
+    }
+
     /// 0（非表示）から1（表示）までの進行度と、必要な次回描画時刻を返します。
     pub fn sample(
         &mut self,

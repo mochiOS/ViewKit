@@ -42,15 +42,30 @@ def image_digest(path):
 def verify_lab(rule, evidence, revision, digest):
     if evidence is None:
         return "unverified", "No image and Product Lab evidence were supplied."
-    directory = evidence / rule["lab_profile"]
+    directory = evidence / rule.get("lab_directory", rule["lab_profile"])
     try:
         report = json.loads((directory / "lab-result.json").read_text(encoding="utf-8"))
         if report["imageSha256"] != digest or report["workspaceCommit"] != revision:
             return "failed", "The Product Lab report identifies a different image or workspace revision."
         if report["appearance"] != rule["lab_profile"]:
             return "failed", "The Product Lab report identifies a different appearance."
-        if report["passed"] is not True:
+        if "boot_appearance" in rule and report["bootAppearance"] != rule["boot_appearance"]:
+            return "failed", "The guest did not boot in the required appearance."
+        if rule.get("require_kvm"):
+            kvm = report["kvm"]
+            if kvm["present"] is not True or kvm["enabled"] is not True:
+                return "failed", "The guest did not run with verified KVM acceleration."
+        if report["passed"] is not True or report["failures"] != []:
             return "failed", "Product Lab reported a failing scenario."
+        if "resize_drag_pixels" in rule:
+            resize = report["settingsResize"]
+            start, handle, finish = (resize[key] for key in ("previousRight", "handleX", "right"))
+            requested = resize["requestedDelta"]
+            expected = rule["resize_drag_pixels"]
+            if (any(type(value) is not int for value in (start, handle, finish, requested))
+                    or requested != expected or not 0 < finish < handle < start
+                    or start - handle > 4 or abs(start - finish - expected) > 5):
+                return "failed", "The captured resize does not match the requested window edge drag."
         observed = {}
         for checkpoint in report["checkpoints"]:
             name = checkpoint["name"]

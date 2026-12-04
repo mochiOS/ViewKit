@@ -17,6 +17,7 @@ pub(crate) struct DockedToolbarTokens {
     pub surface: Color,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct NavigationTokens {
     pub width: f32,
     pub minimum_item_height: f32,
@@ -32,7 +33,25 @@ pub(crate) struct NavigationTokens {
     pub selected_label: Color,
     pub inactive: Color,
     pub indicator_radius: CornerRadius,
-    pub container_end_radius: f32,
+    pub container_radii: [f32; 4],
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ModalDrawerTokens {
+    pub(crate) navigation: NavigationTokens,
+    pub(crate) scrim: Color,
+    pub(crate) open: super::Motion,
+    pub(crate) close: super::Motion,
+}
+
+pub(crate) struct ModalRailTokens {
+    pub panel: ModalDrawerTokens,
+    pub maximum_width: f32,
+    pub toggle_size: f32,
+    pub toggle_inset: f32,
+    pub header_gap: f32,
+    pub label_transition: f32,
+    pub shadow: ShadowStyle,
 }
 
 /// Selects the appearance of the entire ViewKit interface.
@@ -45,6 +64,47 @@ pub enum DesignSystem {
 }
 
 impl DesignSystem {
+    pub(crate) fn modal_navigation_drawer(self, theme: &Theme) -> ModalDrawerTokens {
+        let navigation = self.navigation(theme, NavigationPresentation::Drawer);
+        match self {
+            Self::Material3Expressive => {
+                super::material3::modal_navigation_drawer(theme, navigation)
+            }
+            Self::Omochi => ModalDrawerTokens {
+                navigation,
+                scrim: theme.dialog.backdrop,
+                open: theme.motion.menu,
+                close: theme.motion.menu_dismiss,
+            },
+        }
+    }
+
+    pub(crate) fn modal_wide_navigation_rail(self, theme: &Theme) -> ModalRailTokens {
+        let navigation = self.navigation(theme, NavigationPresentation::ExpandedRail);
+        match self {
+            Self::Material3Expressive => {
+                super::material3::modal_wide_navigation_rail(theme, navigation)
+            }
+            Self::Omochi => ModalRailTokens {
+                maximum_width: navigation.width,
+                toggle_size: theme.controls.touch_height,
+                toggle_inset: theme.spacing.medium,
+                header_gap: theme.spacing.small,
+                label_transition: 0.35,
+                shadow: ShadowStyle::Floating,
+                panel: ModalDrawerTokens {
+                    navigation: NavigationTokens {
+                        container_radii: [theme.radius.large; 4],
+                        ..navigation
+                    },
+                    scrim: theme.dialog.backdrop,
+                    open: theme.motion.menu,
+                    close: theme.motion.menu_dismiss,
+                },
+            },
+        }
+    }
+
     pub(crate) fn navigation(
         self,
         theme: &Theme,
@@ -72,10 +132,11 @@ impl DesignSystem {
                 selected_label: theme.list.selected_foreground,
                 inactive: theme.colors.text_primary,
                 indicator_radius: theme.button.radius,
-                container_end_radius: if presentation == NavigationPresentation::Drawer {
-                    theme.radius.large
+                container_radii: if presentation == NavigationPresentation::Drawer {
+                    let radius = theme.radius.large;
+                    [0.0, radius, radius, 0.0]
                 } else {
-                    0.0
+                    [0.0; 4]
                 },
             },
         }

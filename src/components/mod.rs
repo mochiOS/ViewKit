@@ -32,6 +32,7 @@ mod menu_button;
 mod message_bubble;
 mod navigation_layout;
 mod navigation_destinations;
+mod modal_navigation_drawer;
 mod navigation_split_view;
 mod omochi_shape;
 mod overlay;
@@ -112,7 +113,10 @@ pub use menu_button::MenuButton;
 pub use message_bubble::{MessageBubble, MessageDirection};
 pub use navigation_layout::NavigationLayout;
 pub use navigation_destinations::{NavigationDestinations, NavigationPresentation};
-pub use navigation_split_view::{NavigationSplitView, SidebarPlacement, SidebarWidth};
+pub use modal_navigation_drawer::{
+    ModalNavigationDrawer, ModalWideNavigationRail, NavigationDrawerState, WideNavigationRailState,
+};
+pub use navigation_split_view::{NavigationSplitView, SidebarPlacement, SidebarResizeState, SidebarWidth};
 pub use picker::Picker;
 pub use popover::Popover;
 pub use progress_bar::ProgressBar;

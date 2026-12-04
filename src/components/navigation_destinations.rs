@@ -4,7 +4,7 @@ use crate::{
     draw_command::DrawCommand,
     event::{EventContext, EventResult, ViewEvent},
     geometry::{Rect, Size},
-    state::Binding,
+    state::{Binding, State},
     theme::{Color, ControlVisualState, NavigationTokens, ShadowStyle},
     typography::TextAlignment,
     view::{Constraints, MeasureContext, PaintContext, View},
@@ -38,6 +38,7 @@ pub struct NavigationDestinations {
     items: Vec<Destination>,
     label: Option<String>,
     presentation: NavigationPresentation,
+    dismiss_after_selection: Option<State<bool>>,
 }
 
 impl NavigationDestinations {
@@ -47,6 +48,7 @@ impl NavigationDestinations {
             items: Vec::new(),
             label: None,
             presentation: NavigationPresentation::default(),
+            dismiss_after_selection: None,
         }
     }
 
@@ -57,6 +59,11 @@ impl NavigationDestinations {
 
     pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    pub(crate) fn dismiss_after_selection(mut self, open: State<bool>) -> Self {
+        self.dismiss_after_selection = Some(open);
         self
     }
 
@@ -110,6 +117,7 @@ impl NavigationDestinations {
 
     fn button(&self, item: &Destination, selected: bool) -> Button {
         let selection = self.selection.clone();
+        let open = self.dismiss_after_selection.clone();
         let id = item.id;
         Button::with_interaction(item.interaction.clone())
             .accessibility_label(item.label.clone())
@@ -125,7 +133,12 @@ impl NavigationDestinations {
             .shadow(ShadowStyle::None)
             .omochi(false)
             .enabled(item.enabled)
-            .on_click(move || selection.set(id))
+            .on_click(move || {
+                selection.set(id);
+                if let Some(open) = &open {
+                    open.set_if_changed(false);
+                }
+            })
     }
 
     fn label_height(&self, context: &MeasureContext<'_>) -> f32 {
@@ -173,14 +186,15 @@ impl NavigationDestinations {
                 width,
                 height,
             );
+            let label_overhang = (tokens.horizontal_inset - tokens.gap).max(0.0);
             (
                 indicator,
                 indicator.origin.x + (width - tokens.icon_size) * 0.5,
                 text_y + (height - tokens.icon_size) * 0.5,
                 Rect::new(
-                    row.origin.x,
+                    row.origin.x - label_overhang,
                     text_y + height + tokens.icon_label_gap,
-                    row.size.width,
+                    row.size.width + 2.0 * label_overhang,
                     label_height,
                 ),
             )
@@ -266,18 +280,88 @@ impl View for NavigationDestinations {
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
+        let theme = context.theme;
+        let tokens = theme.design_system.navigation(theme, self.presentation);
+        self.paint_with_tokens(bounds, &tokens, context);
+    }
+
+    fn handle_event(
+        &self,
+        bounds: Rect,
+        event: &ViewEvent,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        let theme = context.theme();
+        let tokens = theme.design_system.navigation(theme, self.presentation);
+        self.handle_event_with_tokens(bounds, &tokens, event, context)
+    }
+}
+
+impl NavigationDestinations {
+    pub(crate) fn preferred_rail_width(
+        &self,
+        tokens: &NavigationTokens,
+        maximum_width: f32,
+        context: &mut MeasureContext<'_>,
+    ) -> f32 {
+        let label_insets = 2.0 * (tokens.horizontal_inset + context.theme.spacing.large)
+            + tokens.icon_size
+            + tokens.icon_label_gap;
+        self.items
+            .iter()
+            .fold(tokens.width.min(maximum_width), |width, item| {
+                let label = Text::label(item.label.clone()).single_line(true);
+                let natural = label
+                    .measure_unbounded_with_typography(context.text_measurer, context.typography);
+                width.max(natural.width + label_insets).min(maximum_width)
+            })
+    }
+
+    pub(crate) fn handle_event_with_tokens(
+        &self,
+        bounds: Rect,
+        tokens: &NavigationTokens,
+        event: &ViewEvent,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        let height = self.item_height(tokens, self.label_height(&context.measure_context()));
+        let selected = self.selection.get();
+        let mut result = EventResult::Ignored;
+        for (index, item) in self.items.iter().enumerate() {
+            if let Some(row) = self.bounds(bounds, tokens, index, height) {
+                result = result.merge(
+                    self.button(item, selected == item.id)
+                        .handle_event(row, event, context),
+                );
+            }
+        }
+        result
+    }
+    pub(crate) fn paint_with_tokens(
+        &self,
+        bounds: Rect,
+        tokens: &NavigationTokens,
+        context: &mut PaintContext<'_>,
+    ) {
+        self.paint_with_header(bounds, tokens, context, |_| {});
+    }
+
+    pub(crate) fn paint_with_header(
+        &self,
+        bounds: Rect,
+        tokens: &NavigationTokens,
+        context: &mut PaintContext<'_>,
+        header: impl FnOnce(&mut PaintContext<'_>),
+    ) {
         if bounds.is_empty() {
             return;
         }
         let theme = context.theme;
-        let tokens = theme.design_system.navigation(theme, self.presentation);
         let mut landmark = AccessibilityNode::new(AccessibilityRole::Navigation, bounds);
         landmark.label = self.label.clone();
         context.record_accessibility(landmark);
-        let radius = tokens
-            .container_end_radius
-            .min(bounds.size.width.min(bounds.size.height) * 0.5);
-        let radii = [0.0, radius, radius, 0.0];
+        let limit = bounds.size.width.min(bounds.size.height) * 0.5;
+        let radii = tokens.container_radii.map(|radius| radius.min(limit));
         context
             .display_list
             .push(DrawCommand::FillRoundedCornersRect {
@@ -290,41 +374,20 @@ impl View for NavigationDestinations {
             typography: context.typography,
             text_measurer: context.text_measurer,
         });
-        let height = self.item_height(&tokens, label_height);
+        let height = self.item_height(tokens, label_height);
         context
             .display_list
             .push(DrawCommand::PushRoundedCornersClip {
                 rect: bounds,
                 radii,
             });
+        header(context);
         for (index, item) in self.items.iter().enumerate() {
-            if let Some(row) = self.bounds(bounds, &tokens, index, height) {
-                self.paint_item(item, row, &tokens, label_height, context);
+            if let Some(row) = self.bounds(bounds, tokens, index, height) {
+                self.paint_item(item, row, tokens, label_height, context);
             }
         }
         context.display_list.push(DrawCommand::PopClip);
-    }
-
-    fn handle_event(
-        &self,
-        bounds: Rect,
-        event: &ViewEvent,
-        context: &mut EventContext<'_>,
-    ) -> EventResult {
-        let theme = context.theme();
-        let tokens = theme.design_system.navigation(theme, self.presentation);
-        let height = self.item_height(&tokens, self.label_height(&context.measure_context()));
-        let selected = self.selection.get();
-        let mut result = EventResult::Ignored;
-        for (index, item) in self.items.iter().enumerate() {
-            if let Some(row) = self.bounds(bounds, &tokens, index, height) {
-                result = result.merge(
-                    self.button(item, selected == item.id)
-                        .handle_event(row, event, context),
-                );
-            }
-        }
-        result
     }
 }
 

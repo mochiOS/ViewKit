@@ -69,6 +69,7 @@ pub struct IconButton {
     interaction_state: IconButtonInteractionState,
     on_click: Option<Callback>,
     accessibility_label: Option<String>,
+    foreground: Option<Color>,
 }
 
 impl IconButton {
@@ -88,6 +89,7 @@ impl IconButton {
             interaction_state,
             on_click: None,
             accessibility_label: None,
+            foreground: None,
         }
     }
 
@@ -117,6 +119,11 @@ impl IconButton {
 
     pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    pub(crate) fn foreground(mut self, foreground: Color) -> Self {
+        self.foreground = Some(foreground);
         self
     }
 
@@ -189,6 +196,8 @@ impl IconButton {
                     color_with_opacity(appearance.foreground, theme.button.disabled_opacity)
                 }
             };
+        } else if let Some(foreground) = self.foreground {
+            appearance.foreground = foreground;
         }
 
         appearance

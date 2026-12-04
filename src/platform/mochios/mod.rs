@@ -667,7 +667,11 @@ where
                     handled_work = true;
                     continue;
                 }
-                if let Some((width, height)) = state.pending_resize.take() {
+                // The last configure in a batch can return to the current size.
+                // Keep the shared buffer and layout when the client size is unchanged.
+                if let Some((width, height)) = state.pending_resize.take()
+                    && (width, height) != (state.window.width(), state.window.height())
+                {
                     let viewport =
                         scaled_viewport(width, height, self.app.interface_scale_factor());
                     state.window.set_viewport(viewport);

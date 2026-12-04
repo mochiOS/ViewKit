@@ -236,6 +236,13 @@ impl<'a> PaintContext<'a> {
         self
     }
 
+    /// Paints content that is temporarily hidden from assistive technology.
+    pub(crate) fn without_accessibility(&mut self, paint: impl FnOnce(&mut Self)) {
+        let nodes = self.accessibility_nodes.take();
+        paint(self);
+        self.accessibility_nodes = nodes;
+    }
+
     pub fn record_accessibility(&mut self, node: AccessibilityNode) {
         if node.bounds.is_empty() {
             return;

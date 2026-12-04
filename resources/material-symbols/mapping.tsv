@@ -25,6 +25,8 @@ Info	info
 Internaldrive	hard_drive
 Keyboard	keyboard
 List	list
+Menu	menu
+MenuOpen	menu_open
 Lock	lock
 Mail	mail
 Minus	remove

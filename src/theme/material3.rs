@@ -50,7 +50,51 @@ pub(super) fn navigation(theme: &Theme, presentation: NavigationPresentation) ->
         },
         inactive: roles.on_surface_variant,
         indicator_radius: CornerRadius::Full,
-        container_end_radius: if matches!(presentation, Drawer) { 16.0 } else { 0.0 },
+        container_radii: if matches!(presentation, Drawer) {
+            [0.0, 16.0, 16.0, 0.0]
+        } else {
+            [0.0; 4]
+        },
+    }
+}
+
+pub(super) fn modal_wide_navigation_rail(
+    theme: &Theme,
+    mut navigation: super::design::NavigationTokens,
+) -> super::design::ModalRailTokens {
+    // NavigationRailExpandedTokens 41.1.19 and the wide rail's modal behavior.
+    navigation.surface = roles(theme.is_dark()).container;
+    navigation.container_radii = [16.0; 4];
+    super::design::ModalRailTokens {
+        maximum_width: 360.0,
+        toggle_size: 48.0,
+        toggle_inset: 24.0,
+        header_gap: 4.0,
+        label_transition: 0.3,
+        shadow: ShadowStyle::Custom(ShadowSet::double(
+            Shadow::new(Color::BLACK.with_alpha(38), 0.0, 2.0, 6.0, 2.0),
+            Shadow::new(Color::BLACK.with_alpha(77), 0.0, 1.0, 2.0, 0.0),
+        )),
+        panel: super::design::ModalDrawerTokens {
+            navigation,
+            scrim: Color::BLACK.with_alpha(82),
+            open: theme.motion.menu,
+            close: theme.motion.menu_dismiss,
+        },
+    }
+}
+
+pub(super) fn modal_navigation_drawer(
+    theme: &Theme,
+    mut navigation: super::design::NavigationTokens,
+) -> super::design::ModalDrawerTokens {
+    navigation.surface = roles(theme.is_dark()).container_low;
+    super::design::ModalDrawerTokens {
+        navigation,
+        // Material uses the Scrim role at 32% opacity.
+        scrim: Color::BLACK.with_alpha(82),
+        open: theme.motion.menu,
+        close: theme.motion.menu_dismiss,
     }
 }
 
