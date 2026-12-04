@@ -7,6 +7,7 @@ use crate::geometry::{Point, Rect};
 use crate::omochi::{
     DEFAULT_BURGERS, DEFAULT_MATERIAL, OmochiMaterial, OmochiSurface, PullMode, rounded_rect_points,
 };
+use crate::state::Binding;
 use crate::theme::{Color, Shadow, ShadowStyle};
 use crate::view::PaintContext;
 
@@ -145,6 +146,15 @@ impl MagneticSelectionMotion {
 
     pub(super) fn is_dragging(&self) -> bool {
         self.state.borrow().dragging
+    }
+
+    pub(super) fn publish_selection(&self, selection: &Binding<usize>, value: usize, deform: bool) {
+        if deform {
+            selection.set_without_notification(value);
+        } else {
+            self.state.borrow_mut().transition_active = false;
+            selection.set_if_changed(value);
+        }
     }
 
     pub(super) fn surface_direction(&self) -> f32 {
@@ -534,6 +544,18 @@ mod tests {
         assert_eq!(motion.end_drag(75.0, &centers), 2);
         assert!(motion.sample_for_motion(75.0, false).completed);
         assert!(!motion.sample_for_motion(75.0, false).completed);
+    }
+
+    #[test]
+    fn selection_without_shape_animation_notifies_the_application_immediately() {
+        let selection = crate::state::State::new(0);
+        let motion = MagneticSelectionMotion::default();
+        let _ = crate::state::take_state_changed();
+        motion.select(15.0, 45.0);
+        motion.publish_selection(&selection.binding(), 1, false);
+        assert_eq!(selection.get(), 1);
+        assert!(crate::state::take_state_changed());
+        assert!(!motion.sample_for_motion(45.0, false).completed);
     }
 
     #[test]

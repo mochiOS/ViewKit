@@ -472,7 +472,9 @@ impl View for SegmentedControl {
                 }
                 let value = self.items[index].value;
                 if self.selection.get() != value {
-                    self.selection.set_without_notification(value);
+                    self.interaction_state.selection_motion.publish_selection(
+                        &self.selection, value, context.theme().motion.omochi.enabled,
+                    );
                     if let Some(on_change) = self.on_change.as_ref() {
                         (on_change.borrow_mut())(value);
                     }
@@ -499,11 +501,12 @@ impl View for SegmentedControl {
                 .get(selected_index)
                 .copied()
                 .unwrap_or(current_center);
-            self.selection
-                .set_without_notification(self.items[index].value);
             self.interaction_state
                 .selection_motion
                 .select(from_center, centers[index]);
+            self.interaction_state.selection_motion.publish_selection(
+                &self.selection, self.items[index].value, context.theme().motion.omochi.enabled,
+            );
             if let Some(on_change) = self.on_change.as_ref() {
                 (on_change.borrow_mut())(self.items[index].value);
             }

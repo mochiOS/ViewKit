@@ -894,8 +894,9 @@ impl View for Tabs {
                             (position.x - origin.x).hypot(position.y - origin.y)
                                 <= context.theme.spacing.small
                         });
-                self.selection
-                    .set_without_notification(self.items[index].value);
+                self.interaction_state.selection_motion.publish_selection(
+                    &self.selection, self.items[index].value, context.theme().motion.omochi.enabled,
+                );
                 if activate {
                     if let Some(callback) = &self.on_selected_activate {
                         (callback.borrow_mut())();
@@ -937,11 +938,12 @@ impl View for Tabs {
         }
         if let Some(index) = self.keyboard_target(event) {
             if let Some(target_bounds) = child_bounds.get(index).copied() {
-                self.selection
-                    .set_without_notification(self.items[index].value);
                 self.interaction_state
                     .selection_motion
                     .select(current_center, centers[index]);
+                self.interaction_state.selection_motion.publish_selection(
+                    &self.selection, self.items[index].value, context.theme().motion.omochi.enabled,
+                );
                 context.request_keyboard_focus(target_bounds);
                 context.request_redraw_in(Self::indicator_clip_bounds(bounds));
                 return EventResult::Consumed;
