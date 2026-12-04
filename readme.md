@@ -85,8 +85,9 @@ let search = Button::new("Search").leading_symbol(SymbolName::Search);
 Run `cargo run --example design_providers` to compare the designs and symbols in
 light and dark. Both icon families resolve every public `SymbolName`.
 
-Material role colors and spring parameters are based on the AndroidX Material 3
-tokens at revision `66ea9cc404a424fed77dbc050d7e6d3143ec8a6f`. ViewKit maps
+The desktop palette uses Material Color Utilities 0.3.0 with a muted blue seed
+and neutral grayscale surfaces. Spring parameters are based on the AndroidX
+Material 3 tokens at revision `66ea9cc404a424fed77dbc050d7e6d3143ec8a6f`. ViewKit maps
 type roles onto the system font stack and uses 28, 36 and 40 logical units for
 desktop controls. The touch control height is 48 units. Window chrome and
 desktop density are mochiOS adaptations.

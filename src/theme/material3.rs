@@ -1,8 +1,11 @@
 //! Material color roles and the mochiOS desktop adaptation.
 //!
 //! Reference: https://m3.material.io/styles/color/the-color-system/
-//! Role values match AndroidX Material 3 revision 66ea9cc404a424fed77dbc050d7e6d3143ec8a6f
-//! (ColorLightTokens, ColorDarkTokens, and PaletteTokens).
+//! Role values were generated with Google Material Color Utilities 0.3.0
+//! (Tonal Spot, seed #386b9c, contrast 0). HCT chromas are 36/11/16 for
+//! primary/secondary/tertiary and 0/5 for neutral/neutral-variant, with a
+//! +40° hue offset on tertiary. The grayscale tonal surfaces keep dense
+//! desktop work areas quiet in both appearances.
 //! Sizes below are logical desktop units. Touch controls use a larger target.
 
 use super::{
@@ -50,59 +53,58 @@ const fn rgb(value: u32) -> Color {
 }
 
 const LIGHT: Roles = Roles {
-    primary: rgb(0x6750a4),
+    primary: rgb(0x34618d),
     on_primary: rgb(0xffffff),
-    primary_container: rgb(0xeaddff),
-    secondary: rgb(0x625b71),
-    secondary_container: rgb(0xe8def8),
-    on_secondary_container: rgb(0x1d192b),
-    tertiary: rgb(0x7d5260),
-    tertiary_container: rgb(0xffd8e4),
-    on_tertiary_container: rgb(0x31111d),
-    error: rgb(0xb3261e),
+    primary_container: rgb(0xd0e4ff),
+    secondary: rgb(0x575f69),
+    secondary_container: rgb(0xdce3ef),
+    on_secondary_container: rgb(0x404751),
+    tertiary: rgb(0x5f5c71),
+    tertiary_container: rgb(0xe5dff9),
+    on_tertiary_container: rgb(0x474459),
+    error: rgb(0xba1a1a),
     on_error: rgb(0xffffff),
-    error_container: rgb(0xf9dedc),
-    on_error_container: rgb(0x410e0b),
-    surface: rgb(0xfef7ff),
+    error_container: rgb(0xffdad6),
+    on_error_container: rgb(0x93000a),
+    surface: rgb(0xf9f9f9),
     container_lowest: rgb(0xffffff),
-    container_low: rgb(0xf7f2fa),
-    container: rgb(0xf3edf7),
-    container_high: rgb(0xece6f0),
-    container_highest: rgb(0xe6e0e9),
-    on_surface: rgb(0x1d1b20),
-    on_surface_variant: rgb(0x49454f),
-    outline: rgb(0x79747e),
-    outline_variant: rgb(0xcac4d0),
-    inverse_surface: rgb(0x322f35),
-    inverse_on_surface: rgb(0xf5eff7),
+    container_low: rgb(0xf3f3f3),
+    container: rgb(0xeeeeee),
+    container_high: rgb(0xe8e8e8),
+    container_highest: rgb(0xe2e2e2),
+    on_surface: rgb(0x1b1b1b),
+    on_surface_variant: rgb(0x45474b),
+    outline: rgb(0x75777b),
+    outline_variant: rgb(0xc5c6cb),
+    inverse_surface: rgb(0x303030),
+    inverse_on_surface: rgb(0xf1f1f1),
 };
-
 const DARK: Roles = Roles {
-    primary: rgb(0xd0bcff),
-    on_primary: rgb(0x381e72),
-    primary_container: rgb(0x4f378b),
-    secondary: rgb(0xccc2dc),
-    secondary_container: rgb(0x4a4458),
-    on_secondary_container: rgb(0xe8def8),
-    tertiary: rgb(0xefb8c8),
-    tertiary_container: rgb(0x633b48),
-    on_tertiary_container: rgb(0xffd8e4),
-    error: rgb(0xf2b8b5),
-    on_error: rgb(0x601410),
-    error_container: rgb(0x8c1d18),
-    on_error_container: rgb(0xf9dedc),
-    surface: rgb(0x141218),
-    container_lowest: rgb(0x0f0d13),
-    container_low: rgb(0x1d1b20),
-    container: rgb(0x211f26),
-    container_high: rgb(0x2b2930),
-    container_highest: rgb(0x36343b),
-    on_surface: rgb(0xe6e0e9),
-    on_surface_variant: rgb(0xcac4d0),
-    outline: rgb(0x938f99),
-    outline_variant: rgb(0x49454f),
-    inverse_surface: rgb(0xe6e0e9),
-    inverse_on_surface: rgb(0x322f35),
+    primary: rgb(0x9fcafc),
+    on_primary: rgb(0x003256),
+    primary_container: rgb(0x164974),
+    secondary: rgb(0xbfc7d3),
+    secondary_container: rgb(0x404751),
+    on_secondary_container: rgb(0xdce3ef),
+    tertiary: rgb(0xc9c3dc),
+    tertiary_container: rgb(0x474459),
+    on_tertiary_container: rgb(0xe5dff9),
+    error: rgb(0xffb4ab),
+    on_error: rgb(0x690005),
+    error_container: rgb(0x93000a),
+    on_error_container: rgb(0xffdad6),
+    surface: rgb(0x131313),
+    container_lowest: rgb(0x0e0e0e),
+    container_low: rgb(0x1b1b1b),
+    container: rgb(0x1f1f1f),
+    container_high: rgb(0x2a2a2a),
+    container_highest: rgb(0x353535),
+    on_surface: rgb(0xe2e2e2),
+    on_surface_variant: rgb(0xc5c6cb),
+    outline: rgb(0x8f9195),
+    outline_variant: rgb(0x45474b),
+    inverse_surface: rgb(0xe2e2e2),
+    inverse_on_surface: rgb(0x303030),
 };
 
 const fn style(size: f32, height: f32, weight: FontWeight, tracking: f32) -> TextStyle {
