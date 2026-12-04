@@ -575,7 +575,6 @@ where
         let _wake = crate::dispatch::install_wake(move || {
             mochi_user_platform::ipc::send(application_endpoint, b"VKUIWAKE00000000").is_ok()
         });
-        let _ = mochi_user_platform::workspace::register_application(application_endpoint);
         let mut state = self.create_window_state(
             compositor,
             application_endpoint,
@@ -838,6 +837,7 @@ where
                     if !first_frame_presented {
                         self.app.first_frame_presented();
                         first_frame_presented = true;
+                        register_with_workspace(application_endpoint);
                     }
                     if cursor_position_dirty {
                         let scale = state.window.viewport().scale_factor as f32;
@@ -1588,6 +1588,25 @@ where
             state.pressed_buttons.push(button_id);
             ButtonState::Pressed
         }
+    }
+}
+
+fn register_with_workspace(endpoint: u64) {
+    // Workspace may wait for services that start after the desktop is visible.
+    // Document and reopen delivery still use the application's event endpoint.
+    let worker = std::thread::Builder::new()
+        .name("viewkit-workspace".into())
+        .spawn(move || {
+            if let Err(error) = mochi_user_platform::workspace::register_application(endpoint) {
+                let _ = mochi_user_platform::logger::write_status_fmt(format_args!(
+                    "ViewKit: Workspace application registration failed: {error:?}\n"
+                ));
+            }
+        });
+    if let Err(error) = worker {
+        let _ = mochi_user_platform::logger::write_status_fmt(format_args!(
+            "ViewKit: could not start Workspace application registration: {error}\n"
+        ));
     }
 }
 
