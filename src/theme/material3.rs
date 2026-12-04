@@ -257,6 +257,21 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.progress_bar.track_height = Some(4.0);
     theme.progress_bar.track_gap = 4.0;
     theme.progress_bar.stop_size = 4.0;
+    theme.progress_bar.circular = super::CircularProgressTokens {
+        diameter: 40.0,
+        stroke_width: 4.0,
+        track_gap: 4.0,
+        show_indeterminate_track: false,
+        // The Material head and tail keyframes close their loop after the fifth rotation.
+        // https://android.googlesource.com/platform/frameworks/support/+/3a4444a5b801bb899ca38bb982b83be53c169090/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ProgressIndicator.kt
+        motion: super::CircularProgressMotion {
+            rotation_ms: 1332,
+            rotations_per_cycle: 5,
+            rotation_degrees: 286.0,
+            expansion_degrees: 290.0,
+            easing: [0.4, 0.2],
+        },
+    };
     theme.tooltip.background = roles.inverse_surface;
     theme.tooltip.foreground = roles.inverse_on_surface;
     theme.tooltip.shadow = ShadowStyle::None;

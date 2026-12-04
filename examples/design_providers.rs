@@ -29,7 +29,7 @@ impl App for DesignProviders {
     }
 
     fn window(&self) -> WindowOptions {
-        WindowOptions::new("ViewKit Design Providers").size(640.0, 408.0)
+        WindowOptions::new("ViewKit Design Providers").size(640.0, 436.0)
     }
 
     fn theme(&self) -> Option<Theme> {
@@ -95,6 +95,14 @@ impl App for DesignProviders {
                             .child(self.export.clone()),
                     )
                     .child(ProgressBar::new(0.42).accessibility_label("書き出しの進捗"))
+                    .child(
+                        HStack::new()
+                            .gap(StackGap::Small)
+                            .child(ProgressBar::new(0.42).circular().accessibility_label("書き出しの進捗"))
+                            .child(Text::metadata("書き出し 42%"))
+                            .child(ProgressBar::indeterminate().circular().accessibility_label("接続を確認中"))
+                            .child(Text::metadata("接続を確認中")),
+                    )
                     .child(Text::metadata(format!(
                         "直前の操作　{}",
                         self.last_action.get()

@@ -680,6 +680,24 @@ pub struct StepperTokens {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CircularProgressMotion {
+    pub rotation_ms: u32,
+    pub rotations_per_cycle: u32,
+    pub rotation_degrees: f32,
+    pub expansion_degrees: f32,
+    pub easing: [f32; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CircularProgressTokens {
+    pub diameter: f32,
+    pub stroke_width: f32,
+    pub track_gap: f32,
+    pub show_indeterminate_track: bool,
+    pub motion: CircularProgressMotion,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProgressBarTokens {
     pub track: Color,
     pub disabled_track: Color,
@@ -689,6 +707,7 @@ pub struct ProgressBarTokens {
     pub track_height: Option<f32>,
     pub track_gap: f32,
     pub stop_size: f32,
+    pub circular: CircularProgressTokens,
 }
 
 impl ProgressBarTokens {
@@ -702,6 +721,19 @@ impl ProgressBarTokens {
             track_height: None,
             track_gap: 0.0,
             stop_size: 0.0,
+            circular: CircularProgressTokens {
+                diameter: 32.0,
+                stroke_width: 3.0,
+                track_gap: 0.0,
+                show_indeterminate_track: true,
+                motion: CircularProgressMotion {
+                    rotation_ms: 1100,
+                    rotations_per_cycle: 1,
+                    rotation_degrees: 270.0,
+                    expansion_degrees: 90.0,
+                    easing: [0.4, 0.2],
+                },
+            },
         }
     }
 }
