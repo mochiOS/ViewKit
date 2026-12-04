@@ -237,17 +237,26 @@ pub struct DesktopBackground {
     _buffer: SharedBuffer,
 }
 
+/// CPU raster prepared independently of the window-system connection.
+pub struct DesktopBackgroundFrame {
+    viewport: Viewport,
+    pixmap: Pixmap,
+    clear_color: Color,
+}
+
 impl DesktopBackground {
-    /// Creates a screen-filling, aspect-preserving background image.
-    pub fn from_image(image: ImageData) -> Result<Self, MochiOsBackendError> {
-        require_window_overlay_capability()?;
-        let compositor = find_compositor()?;
-        let requested_size =
-            display_surface_size().ok_or(MochiOsBackendError::InvalidWindowSize)?;
+    /// Reads the current display size on the window-system owner thread.
+    pub fn display_size() -> Result<Size, MochiOsBackendError> {
+        display_surface_size().ok_or(MochiOsBackendError::InvalidWindowSize)
+    }
+
+    /// Prepares an aspect-preserving backdrop without compositor IPC.
+    pub fn prepare(
+        image: ImageData,
+        requested_size: Size,
+    ) -> Result<DesktopBackgroundFrame, MochiOsBackendError> {
         let (width, height) = checked_surface_size(requested_size)?;
         let viewport = Viewport::new(requested_size, width, height, 1.0);
-        let surface = CompositorSurface::create(compositor, 0, ROLE_BACKGROUND, width, height)?;
-        let mut buffer = SharedBuffer::new(width as usize, height as usize)?;
 
         let image_scale =
             (width as f32 / image.width() as f32).max(height as f32 / image.height() as f32);
@@ -293,15 +302,34 @@ impl DesktopBackground {
             &mut clip_masks,
             false,
         )?;
-        let pixmap = pixmap
-            .as_ref()
-            .ok_or(MochiOsBackendError::InvalidWindowSize)?;
+        let pixmap = pixmap.ok_or(MochiOsBackendError::InvalidWindowSize)?;
+        Ok(DesktopBackgroundFrame {
+            viewport,
+            pixmap,
+            clear_color,
+        })
+    }
+
+    /// Installs a prepared backdrop from the window-system owner thread.
+    pub fn present(frame: DesktopBackgroundFrame) -> Result<Self, MochiOsBackendError> {
+        require_window_overlay_capability()?;
+        let compositor = find_compositor()?;
+        let DesktopBackgroundFrame {
+            viewport,
+            pixmap,
+            clear_color,
+        } = frame;
+        let width = pixmap.width();
+        let height = pixmap.height();
+        let surface = CompositorSurface::create(compositor, 0, ROLE_BACKGROUND, width, height)?;
+        let mut buffer = SharedBuffer::new(width as usize, height as usize)?;
+        let bounds = viewport.logical_bounds();
         attach_buffer(
             compositor,
             surface.token(),
             width as usize,
             height as usize,
-            pixmap,
+            &pixmap,
             clear_color,
             &mut buffer,
             viewport,
@@ -315,6 +343,11 @@ impl DesktopBackground {
             _surface: surface,
             _buffer: buffer,
         })
+    }
+
+    /// Creates a screen-filling, aspect-preserving background on the calling thread.
+    pub fn from_image(image: ImageData) -> Result<Self, MochiOsBackendError> {
+        Self::present(Self::prepare(image, Self::display_size()?)?)
     }
 }
 
