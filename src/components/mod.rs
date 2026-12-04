@@ -46,6 +46,7 @@ mod row_appearance;
 #[cfg(test)]
 mod row_contract_tests;
 mod scroll;
+mod connected_button_group;
 mod segment_control;
 mod settings;
 mod sidebar;
@@ -113,6 +114,7 @@ pub use progress_bar::ProgressBar;
 pub use radio::RadioButton;
 pub use range_slider::{RangeSlider, RangeSliderInteractionState};
 pub use rectangle::{BorderStyle, Rectangle, RectangleColor};
+pub use connected_button_group::ConnectedButtonGroup;
 pub use segment_control::{SegmentedControl, SegmentedControlInteractionState};
 pub use split_button::{SplitButton, SplitButtonStyle};
 pub use slider::{Slider, SliderInteractionState, SliderStyle};

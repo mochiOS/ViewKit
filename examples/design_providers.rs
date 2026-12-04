@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use viewkit::prelude::*;
 
 struct DesignProviders {
@@ -6,6 +7,7 @@ struct DesignProviders {
     appearance: State<usize>,
     last_action: State<&'static str>,
     export: SplitButton,
+    filters: ConnectedButtonGroup,
 }
 
 impl App for DesignProviders {
@@ -20,6 +22,11 @@ impl App for DesignProviders {
             symbols: State::new(initial_choice("VIEWKIT_PREVIEW_SYMBOLS", "material")),
             appearance: State::new(initial_choice("VIEWKIT_PREVIEW_APPEARANCE", "dark")),
             last_action,
+            filters: ConnectedButtonGroup::new("検証の対象", State::new(BTreeSet::from([0, 2])).binding())
+                .item(0, "ビルド", true)
+                .item(1, "アクセシビリティ", true)
+                .item(2, "入力", true)
+                .item(3, "実機検証", false),
             export: SplitButton::new("書き出す", "書き出しオプション")
                 .on_click(move || save.set("書き出す"))
                 .option("コピーを書き出す", move || {
@@ -29,7 +36,7 @@ impl App for DesignProviders {
     }
 
     fn window(&self) -> WindowOptions {
-        WindowOptions::new("ViewKit Design Providers").size(640.0, 498.0)
+        WindowOptions::new("ViewKit Design Providers").size(640.0, 610.0)
     }
 
     fn theme(&self) -> Option<Theme> {
@@ -87,6 +94,7 @@ impl App for DesignProviders {
                             .width(336.0),
                     )
                     .child(Divider::new())
+                    .child(self.filters.clone().width(332.0))
                     .child(
                         HStack::new()
                             .gap(StackGap::Small)

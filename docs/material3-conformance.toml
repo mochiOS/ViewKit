@@ -130,10 +130,19 @@ lab_profile = "dark-material"
 checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-escape", "settings", "files-and-settings", "settings-resized"]
 
 [[rule]]
+id = "connected-multiple-selection"
+title = "Connected choices wrap at narrow widths and support independent pointer and keyboard selection"
+reference = "https://developer.android.com/develop/ui/compose/components/button-group"
+cargo_tests = [
+    "components::connected_button_group::tests::wrapped_choices_keep_independent_pointer_and_keyboard_selection",
+    "components::connected_button_group::tests::material_group_paints_connected_rows_and_exposes_each_checked_state",
+]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for multi-select and overflow groups, split button sizes and remaining variants, toolbars, progress mode transitions, and navigation variants."
+missing = "Independent checks are still needed for standard button-group overflow, selection-required groups, split button sizes and remaining variants, toolbars, progress mode transitions, and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"
