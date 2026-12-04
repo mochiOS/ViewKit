@@ -119,7 +119,7 @@ cargo_tests = [
 id = "guest-light"
 title = "The reviewed light OS image starts and desktop controls respond to input"
 reference = "https://m3.material.io/foundations/accessible-design/overview"
-lab_profile = "light-default"
+lab_profile = "light-material"
 checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-escape", "settings", "files-and-settings", "settings-resized"]
 
 [[rule]]
