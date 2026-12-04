@@ -23,6 +23,14 @@ pub enum SymbolSet {
 }
 
 impl SymbolSet {
+    /// Stable value used in the system appearance settings.
+    pub const fn config_value(self) -> &'static str {
+        match self {
+            Self::VkSymbols => "vk",
+            Self::MaterialSymbols => "material",
+        }
+    }
+
     pub(crate) fn resolve(self, name: SymbolName) -> Option<SvgData> {
         match self {
             Self::VkSymbols => name.svg(),

@@ -15,6 +15,14 @@ pub enum ButtonDesign {
 }
 
 impl ButtonDesign {
+    /// Stable value used in the system appearance settings.
+    pub const fn config_value(self) -> &'static str {
+        match self {
+            Self::Omochi => "omochi",
+            Self::Material3Expressive => "material3-expressive",
+        }
+    }
+
     pub(crate) fn tokens(self, theme: &Theme) -> ButtonTokens {
         match self {
             Self::Omochi => theme.button,

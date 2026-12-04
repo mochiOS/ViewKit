@@ -1,4 +1,5 @@
-use crate::theme::{Color, Theme};
+use crate::components::SymbolSet;
+use crate::theme::{ButtonDesign, Color, Theme};
 
 #[cfg(target_os = "mochios")]
 const SETTINGS_PATH: &str = "/var/config/appearance/settings.conf";
@@ -18,6 +19,8 @@ pub(crate) struct AppearanceSettings {
     wallpaper: String,
     ui_scale: f32,
     font_size: f32,
+    button_design: ButtonDesign,
+    symbols: SymbolSet,
 }
 
 impl Default for AppearanceSettings {
@@ -28,6 +31,8 @@ impl Default for AppearanceSettings {
             wallpaper: String::from("/system/libraries/wallpapers/default.png"),
             ui_scale: 1.0,
             font_size: DEFAULT_FONT_SIZE,
+            button_design: ButtonDesign::default(),
+            symbols: SymbolSet::default(),
         }
     }
 }
@@ -65,6 +70,18 @@ impl AppearanceSettings {
                 "wallpaper" => settings.wallpaper = value.trim().chars().take(256).collect(),
                 "ui_scale" => settings.ui_scale = parse_f32(value, 1.0, 0.75, 2.0),
                 "font_size" => settings.font_size = parse_f32(value, DEFAULT_FONT_SIZE, 10.0, 24.0),
+                "button_design" => {
+                    settings.button_design = [ButtonDesign::Omochi, ButtonDesign::Material3Expressive]
+                        .into_iter()
+                        .find(|design| design.config_value() == value.trim())
+                        .unwrap_or_default();
+                }
+                "symbols" => {
+                    settings.symbols = [SymbolSet::VkSymbols, SymbolSet::MaterialSymbols]
+                        .into_iter()
+                        .find(|symbols| symbols.config_value() == value.trim())
+                        .unwrap_or_default();
+                }
                 _ => {}
             }
         }
@@ -77,6 +94,9 @@ impl AppearanceSettings {
         } else {
             Theme::LIGHT
         };
+        let theme = theme
+            .with_button_design(self.button_design)
+            .with_symbols(self.symbols);
         accent_color(self.accent).map_or(theme, |accent| theme.with_accent(accent))
     }
 
@@ -171,5 +191,22 @@ mod tests {
         let second = AppearanceSettings::parse("wallpaper=/second.png\n");
 
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn providers_are_independent_from_theme_and_each_other() {
+        let settings = AppearanceSettings::parse("appearance=1\nsymbols=material\n");
+        assert_eq!(
+            settings.theme(),
+            Theme::DARK.with_symbols(SymbolSet::MaterialSymbols)
+        );
+
+        let settings = AppearanceSettings::parse(
+            "appearance=2\nbutton_design=material3-expressive\nsymbols=unknown\n",
+        );
+        assert_eq!(
+            settings.theme(),
+            Theme::LIGHT.with_button_design(ButtonDesign::Material3Expressive)
+        );
     }
 }
