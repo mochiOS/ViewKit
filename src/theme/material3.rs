@@ -206,6 +206,11 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.button = button_tokens(theme, roles);
     theme.text_field.background = roles.container_highest;
     theme.text_field.disabled_background = roles.container_low;
+    theme.text_field.border = roles.outline;
+    theme.dialog.background = roles.container_high;
+    theme.dialog.border = roles.outline_variant;
+    theme.dialog.radius = CornerRadius::ExtraLarge;
+    theme.dialog.padding = 24.0;
     theme.list.selected_foreground = roles.on_secondary_container;
     theme.list.selected_background = roles.secondary_container;
     theme.list.status_marker = roles.tertiary;
@@ -217,8 +222,13 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.slider.knob = roles.primary;
     theme.slider.hovered_knob = roles.primary;
     theme.slider.knob_shadow = ShadowStyle::None;
+    theme.segmented_control.background = roles.container;
+    theme.segmented_control.border = roles.outline_variant;
+    theme.segmented_control.foreground = roles.on_surface_variant;
     theme.segmented_control.indicator_background = roles.secondary_container;
+    theme.segmented_control.indicator_border = Color::TRANSPARENT;
     theme.segmented_control.selected_foreground = roles.on_secondary_container;
+    theme.segmented_control.focus_ring = roles.primary;
     theme.segmented_control.indicator_shadow = ShadowStyle::None;
     theme.segmented_control.radius = CornerRadius::Full;
     theme.tabs.selected_background = roles.secondary_container;
