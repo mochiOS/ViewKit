@@ -13,6 +13,40 @@ use std::sync::OnceLock;
 
 include!(concat!(env!("OUT_DIR"), "/symbols.rs"));
 
+/// Glyph family for ViewKit's existing semantic symbol names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SymbolSet {
+    #[default]
+    VkSymbols,
+    MaterialSymbols,
+}
+
+impl SymbolSet {
+    pub(crate) fn resolve(self, name: SymbolName) -> Option<SvgData> {
+        match self {
+            Self::VkSymbols => name.svg(),
+            Self::MaterialSymbols => material_symbol(name).or_else(|| name.svg()),
+        }
+    }
+}
+
+fn material_symbol(name: SymbolName) -> Option<SvgData> {
+    const SEARCH: &[u8] = include_bytes!("../../resources/material-symbols/search.svg");
+    const BACK: &[u8] = include_bytes!("../../resources/material-symbols/arrow_back.svg");
+    const EXPAND: &[u8] = include_bytes!("../../resources/material-symbols/expand_more.svg");
+    static SEARCH_GLYPH: OnceLock<Option<SvgData>> = OnceLock::new();
+    static BACK_GLYPH: OnceLock<Option<SvgData>> = OnceLock::new();
+    static EXPAND_GLYPH: OnceLock<Option<SvgData>> = OnceLock::new();
+    let (glyph, bytes) = match name {
+        SymbolName::Search => (&SEARCH_GLYPH, SEARCH),
+        SymbolName::ArrowLeft => (&BACK_GLYPH, BACK),
+        SymbolName::ChevronDown => (&EXPAND_GLYPH, EXPAND),
+        _ => return None,
+    };
+    glyph.get_or_init(|| SvgData::decode(bytes).ok()).clone()
+}
+
 #[deprecated(since = "2.1.0", note = "use `SymbolName` instead")]
 pub type IconName = SymbolName;
 
@@ -76,7 +110,7 @@ impl View for Icon {
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
-        let Some(svg) = self.name.svg() else {
+        let Some(svg) = context.theme.symbols.resolve(self.name) else {
             return;
         };
         let icon_bounds = resolved_paint_bounds(bounds, self.size);
@@ -191,6 +225,20 @@ mod tests {
             .as_bytes(),
         )
         .expect("test SVG should decode")
+    }
+
+    #[test]
+    fn symbol_set_resolves_the_same_names_with_a_vk_fallback() {
+        for name in [SymbolName::Search, SymbolName::ArrowLeft, SymbolName::ChevronDown] {
+            let default = SymbolSet::VkSymbols.resolve(name).unwrap();
+            let material = SymbolSet::MaterialSymbols.resolve(name).unwrap();
+            assert_ne!(default, material);
+            assert_eq!(SymbolSet::MaterialSymbols.resolve(name), Some(material));
+        }
+        assert_eq!(
+            SymbolSet::MaterialSymbols.resolve(SymbolName::ChevronLeft),
+            SymbolSet::VkSymbols.resolve(SymbolName::ChevronLeft)
+        );
     }
 
     #[test]

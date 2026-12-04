@@ -1,5 +1,6 @@
 pub(crate) mod window_elevation;
 mod application;
+mod button_design;
 mod color;
 mod control;
 mod control_metrics;
@@ -18,6 +19,7 @@ mod spacing;
 mod theme;
 
 pub use application::{BrowserTokens, ShellTokens};
+pub use button_design::ButtonDesign;
 pub use color::{Color, ColorTokens};
 pub use control::{
     AvatarTokens, BadgeTokens, ButtonPalette, ButtonTokens, CardTokens, ControlAppearance,

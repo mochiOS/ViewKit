@@ -973,7 +973,9 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "libc"
-version = "0.2.190"
+version = "0.2.189"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
 name = "libloading"
@@ -1080,10 +1082,12 @@ dependencies = [
 [[package]]
 name = "mnu-abi"
 version = "0.1.0"
+source = "git+https://github.com/mochiOS/mnu#fe4520c03f06aa8d0d7f87d6111ea63802a1de3a"
 
 [[package]]
 name = "mochi-user-platform"
 version = "0.1.0"
+source = "git+https://github.com/mochiOS/syscalls#29ac9385294e9e1e965c2c65abdbd470e0e0bcd1"
 dependencies = [
  "mnu-abi",
  "mochi-user-syscall",
@@ -1096,6 +1100,7 @@ dependencies = [
 [[package]]
 name = "mochi-user-syscall"
 version = "0.1.0"
+source = "git+https://github.com/mochiOS/syscalls#29ac9385294e9e1e965c2c65abdbd470e0e0bcd1"
 dependencies = [
  "mnu-abi",
 ]
@@ -1103,10 +1108,12 @@ dependencies = [
 [[package]]
 name = "mochios-capability-protocol"
 version = "0.1.0"
+source = "git+https://github.com/mochiOS/syscalls#29ac9385294e9e1e965c2c65abdbd470e0e0bcd1"
 
 [[package]]
 name = "mochios-fonts"
 version = "0.1.0"
+source = "git+https://github.com/mochiOS/fonts?rev=233cb947ed6b10e175b0c6570611eb5605f112e1#233cb947ed6b10e175b0c6570611eb5605f112e1"
 dependencies = [
  "sha2",
  "ttf-parser",
@@ -1115,6 +1122,7 @@ dependencies = [
 [[package]]
 name = "mochios-package-manifest"
 version = "0.1.0"
+source = "git+https://github.com/mochiOS/syscalls#29ac9385294e9e1e965c2c65abdbd470e0e0bcd1"
 dependencies = [
  "toml",
 ]
@@ -1122,10 +1130,12 @@ dependencies = [
 [[package]]
 name = "mochios-viewkit-gpu-protocol"
 version = "0.1.0"
+source = "git+https://github.com/mochiOS/syscalls?rev=d711cda9856a0e754f5de14b8ef7259fa480eee4#d711cda9856a0e754f5de14b8ef7259fa480eee4"
 
 [[package]]
 name = "mochios-workspace-protocol"
 version = "0.1.0"
+source = "git+https://github.com/mochiOS/syscalls#29ac9385294e9e1e965c2c65abdbd470e0e0bcd1"
 
 [[package]]
 name = "moxcms"
@@ -3407,151 +3417,3 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
-
-[[patch.unused]]
-name = "mnu"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "plugkit"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-mdriver-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-appcore"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-device-consent"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-file-publication"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-linker-driver"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochi-user-newlib-runtime"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochi-user-runtime"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-certificate"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-certificate-database"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-driver-control-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-elf-signature"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-filesystem-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-http-client"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-keychain-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-linux-gui-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-linux-portal-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-net-device-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-network-stack"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-package-client"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-package-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-posix-client"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-posix-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-signature-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-test-support"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-tls-client"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-tls-stream-ffi"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-user-database"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-user-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-virtio-gpu-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mboot-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "bootui"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "ext4plus"
-version = "0.1.0-rc.2"
-
-[[patch.unused]]
-name = "mochios-boot-selection"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-mdriver-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-system-image"
-version = "0.1.0"

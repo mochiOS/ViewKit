@@ -3,18 +3,20 @@
 //! ViewKit全体の外観テーマを定義
 
 use super::{
-    AvatarTokens, BadgeTokens, BrowserTokens, ButtonTokens, CardTokens, Color, ColorTokens,
+    AvatarTokens, BadgeTokens, BrowserTokens, ButtonDesign, ButtonTokens, CardTokens, Color, ColorTokens,
     ControlMetrics, DialogTokens, DividerTokens, FigmaColorTokens, FigmaTokens, LayoutTokens,
     ListTokens, MenuTokens, MessageBubbleTokens, MotionTokens, PickerTokens, PopoverTokens,
     ProgressBarTokens, RadiusTokens, ScrollBarTokens, SegmentedControlTokens,
     SelectionControlTokens, ShadowTokens, ShellTokens, SliderTokens, SpacingTokens, StepperTokens,
     SurfaceTokens, SwitchTokens, TabsTokens, TextFieldTokens, TooltipTokens,
 };
-use crate::typography::Typography;
+use crate::{components::SymbolSet, typography::Typography};
 use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
+    pub symbols: SymbolSet,
+    pub button_design: ButtonDesign,
     pub colors: ColorTokens,
     pub typography: Typography,
     pub controls: ControlMetrics,
@@ -51,6 +53,8 @@ pub struct Theme {
 
 impl Theme {
     pub const LIGHT: Self = Self {
+        symbols: SymbolSet::VkSymbols,
+        button_design: ButtonDesign::Omochi,
         colors: colors_from_figma(FigmaTokens::LIGHT, false),
         typography: Typography::DEFAULT,
         controls: ControlMetrics::DEFAULT,
@@ -95,6 +99,8 @@ impl Theme {
         browser: BrowserTokens::from_colors(colors_from_figma(FigmaTokens::LIGHT, false)),
     };
     pub const DARK: Self = Self {
+        symbols: SymbolSet::VkSymbols,
+        button_design: ButtonDesign::Omochi,
         colors: colors_from_figma(FigmaTokens::DARK, true),
         typography: Typography::DEFAULT,
         controls: ControlMetrics::DEFAULT,
@@ -139,6 +145,20 @@ impl Theme {
         browser: BrowserTokens::from_colors(colors_from_figma(FigmaTokens::DARK, true)),
     };
     pub const DEFAULT: Self = Theme::LIGHT;
+
+    /// Chooses tintable interface icons independently of the control design.
+    #[must_use]
+    pub const fn with_symbols(mut self, symbols: SymbolSet) -> Self {
+        self.symbols = symbols;
+        self
+    }
+
+    /// Chooses button presentation while keeping the selected theme and glyph family.
+    #[must_use]
+    pub const fn with_button_design(mut self, design: ButtonDesign) -> Self {
+        self.button_design = design;
+        self
+    }
 
     #[must_use]
     pub fn with_accent(mut self, accent: Color) -> Self {

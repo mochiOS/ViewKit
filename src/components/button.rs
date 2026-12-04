@@ -8,7 +8,9 @@ use crate::animation::AppearanceTransition;
 use crate::components::{BorderStyle, Icon, SymbolName, Text};
 use crate::draw_command::DrawCommand;
 use crate::event::{EventContext, EventResult, ViewEvent};
-use crate::geometry::{Point, Rect, Size};
+#[cfg(test)]
+use crate::geometry::Point;
+use crate::geometry::{Rect, Size};
 use crate::layout::{IntoStackChild, StackChild};
 use crate::platform::{Key, PointerButton};
 use crate::theme::{
@@ -17,7 +19,7 @@ use crate::theme::{
 use crate::typography::{TextAlignment, TextRole};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
-use super::omochi_shape::{OmochiPreset, OmochiShape};
+use super::button_feedback::ButtonFeedback;
 use super::{Rectangle, RectangleColor, ZStackAlignment};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,11 +80,12 @@ impl ButtonSize {
         }
     }
 
-    const fn horizontal_padding(self, theme: &Theme) -> f32 {
+    fn horizontal_padding(self, theme: &Theme) -> f32 {
+        let design = theme.button_design;
         match self {
-            Self::Small => theme.spacing.small,
-            Self::Medium | Self::Touch => theme.button.horizontal_padding,
-            Self::Large => theme.button.horizontal_padding + theme.spacing.extra_small,
+            Self::Small => design.compact_padding(theme),
+            Self::Medium | Self::Touch => design.tokens(theme).horizontal_padding,
+            Self::Large => design.tokens(theme).horizontal_padding + theme.spacing.extra_small,
         }
     }
 }
@@ -124,12 +127,13 @@ impl ControlAppearance {
 
 impl ButtonStyle {
     fn resolve(self, theme: &Theme, state: ControlVisualState) -> ControlAppearance {
+        let button = theme.button_design.tokens(theme);
         match self {
-            Self::Standard => theme.button.standard.resolve(state),
-            Self::Primary => theme.button.primary.resolve(state),
-            Self::Accent => theme.button.accent.resolve(state),
-            Self::Ghost => theme.button.ghost.resolve(state),
-            Self::Danger => theme.button.danger.resolve(state),
+            Self::Standard => button.standard.resolve(state),
+            Self::Primary => button.primary.resolve(state),
+            Self::Accent => button.accent.resolve(state),
+            Self::Ghost => button.ghost.resolve(state),
+            Self::Danger => button.danger.resolve(state),
 
             Self::Custom {
                 background,
@@ -214,14 +218,13 @@ struct ButtonInteractionInner {
     clicked: bool,
     enabled: bool,
     appearance: AppearanceTransition,
-    keyboard_pressure: bool,
 }
 
 #[derive(Clone)]
 pub struct ButtonInteractionState {
     identity: crate::accessibility::AccessibilityIdentity,
     inner: Rc<RefCell<ButtonInteractionInner>>,
-    omochi: OmochiShape,
+    feedback: ButtonFeedback,
 }
 
 impl Default for ButtonInteractionState {
@@ -233,7 +236,7 @@ impl Default for ButtonInteractionState {
 
                 ..ButtonInteractionInner::default()
             })),
-            omochi: OmochiShape::displacement(OmochiPreset::CompactControl),
+            feedback: ButtonFeedback::default(),
         }
     }
 }
@@ -286,9 +289,8 @@ impl ButtonInteractionState {
         inner.armed = false;
         inner.pressed = false;
         inner.clicked = false;
-        inner.keyboard_pressure = false;
         drop(inner);
-        self.omochi.reset();
+        self.feedback.reset();
     }
 
     fn set_enabled(&self, enabled: bool) -> bool {
@@ -645,12 +647,6 @@ impl Button {
         }
     }
 
-    fn local_point(bounds: Rect, point: Point) -> Point {
-        Point::new(
-            point.x - bounds.origin.x - bounds.size.width / 2.0,
-            point.y - bounds.origin.y - bounds.size.height / 2.0,
-        )
-    }
 }
 
 impl View for Button {
@@ -684,21 +680,34 @@ impl View for Button {
         context.record_accessibility(accessibility);
 
         let visual_state = self.interaction.visual_state();
+        let design = context.theme.button_design;
+        let tokens = design.tokens(context.theme);
+        let stroke_width = if matches!(self.style, ButtonStyle::Custom { .. }) {
+            context.theme.button.stroke_width
+        } else {
+            tokens.stroke_width
+        };
 
         let mut appearance = self.style.resolve(context.theme, visual_state);
 
         if visual_state == ControlVisualState::Disabled {
-            appearance = appearance.with_opacity(context.theme.button.disabled_opacity);
+            let disabled = if matches!(self.style, ButtonStyle::Custom { .. }) {
+                None
+            } else {
+                design.disabled_appearance(context.theme, matches!(self.style, ButtonStyle::Ghost))
+            };
+            appearance = disabled.unwrap_or_else(|| appearance.with_opacity(tokens.disabled_opacity));
         } else if self.toolbar && !context.window_active()
             && matches!(self.style, ButtonStyle::Ghost | ButtonStyle::Standard)
         {
             appearance.foreground = context.theme.shell.inactive_title;
         }
 
+        let now = std::time::Instant::now();
         let (appearance, next) = self.interaction.inner.borrow_mut().appearance.sample(
             appearance,
             context.theme.motion.fast,
-            std::time::Instant::now(),
+            now,
             matches!(
                 visual_state,
                 ControlVisualState::Pressed | ControlVisualState::Disabled
@@ -713,28 +722,33 @@ impl View for Button {
         } else if matches!(self.style, ButtonStyle::Ghost) {
             ShadowStyle::None
         } else if visual_state == ControlVisualState::Pressed {
-            context.theme.button.pressed_shadow
+            tokens.pressed_shadow
         } else {
-            context.theme.button.shadow
+            tokens.shadow
         };
-        let omochi_shadow = if matches!(self.style, ButtonStyle::Ghost) {
+        let contour_shadow = if matches!(self.style, ButtonStyle::Ghost) {
             ShadowStyle::None
         } else if let Some(shadow) = self.shadow {
             shadow
         } else {
-            context.theme.button.omochi_shadow
+            tokens.omochi_shadow
         };
 
-        let radius = self.radius.unwrap_or_else(|| {
-            context
-                .inherited_corner_radius()
-                .map(CornerRadius::Custom)
-                .unwrap_or(context.theme.button.radius)
-        });
+        let radius = self.radius.or_else(|| context.inherited_corner_radius().map(CornerRadius::Custom))
+            .unwrap_or_else(|| {
+                let target = design.radius(tokens, visual_state);
+                let Some(response) = design.shape_response(context.theme) else { return target };
+                let target = target.resolve(&context.theme.radius, bounds.size.width, bounds.size.height);
+                let (radius, next) = self.interaction.feedback.animate_radius(target, response, now);
+                if let Some(next) = next {
+                    context.request_redraw_in_at(bounds.expanded(16.0), next);
+                }
+                CornerRadius::Custom(radius)
+            });
 
         let interaction = self.interaction.inner.borrow();
         if interaction.focused && interaction.focus_visible && self.focus_ring_visible {
-            let ring_width = context.theme.button.focus_ring_width;
+            let ring_width = tokens.focus_ring_width;
             Rectangle::new()
                 .color(RectangleColor::Custom(Color::TRANSPARENT))
                 .radius(CornerRadius::Custom(
@@ -743,7 +757,7 @@ impl View for Button {
                 ))
                 .shadow(ShadowStyle::None)
                 .border(BorderStyle::custom(
-                    context.theme.button.focus_ring,
+                    tokens.focus_ring,
                     ring_width,
                 ))
                 .paint(
@@ -758,26 +772,23 @@ impl View for Button {
         }
         drop(interaction);
 
-        if self.omochi_enabled && self.interaction.omochi.is_animating() {
-            let resolved_radius =
-                radius.resolve(&context.theme.radius, bounds.size.width, bounds.size.height);
-            self.interaction.omochi.paint_styled(
+        let contour_drawn = self.omochi_enabled && design.deforms()
+            && self.interaction.feedback.paint_contour(
                 bounds,
-                resolved_radius,
-                appearance.background,
-                appearance.border,
-                context.theme.button.stroke_width,
-                omochi_shadow,
+                radius.resolve(&context.theme.radius, bounds.size.width, bounds.size.height),
+                appearance,
+                stroke_width,
+                contour_shadow,
                 context,
             );
-        } else {
+        if !contour_drawn {
             Rectangle::new()
                 .color(RectangleColor::Custom(appearance.background))
                 .radius(radius)
                 .shadow(shadow)
                 .border(BorderStyle::custom(
                     appearance.border,
-                    context.theme.button.stroke_width,
+                    stroke_width,
                 ))
                 .paint(bounds, context);
         }
@@ -799,10 +810,7 @@ impl View for Button {
                 let gap = if label.is_empty() {
                     0.0
                 } else {
-                    context
-                        .theme
-                        .spacing
-                        .extra_small
+                    design.icon_gap(context.theme)
                         .min((inner.size.width - icon_size).max(0.0))
                 };
                 let available = (inner.size.width - icon_size - gap).max(0.0);
@@ -939,57 +947,17 @@ impl View for Button {
         }
 
         if !self.enabled {
-            if self.interaction.omochi.is_animating() {
-                self.interaction.omochi.reset();
-            }
+            self.interaction.feedback.reset();
             return EventResult::Ignored;
         }
 
-        if self.omochi_enabled {
-            match event {
-                ViewEvent::KeyPressed {
-                    key: Key::Enter | Key::Space,
-                    ..
-                } if self.interaction.is_focused()
-                    && !self.interaction.inner.borrow().keyboard_pressure =>
-                {
-                    self.interaction.omochi.begin(Point::new(0.0, 0.0));
-                    self.interaction.inner.borrow_mut().keyboard_pressure = true;
-                }
-                ViewEvent::KeyReleased {
-                    key: Key::Enter | Key::Space,
-                    ..
-                } if self.interaction.inner.borrow().keyboard_pressure => {
-                    self.interaction.omochi.end();
-                    self.interaction.inner.borrow_mut().keyboard_pressure = false;
-                }
-                ViewEvent::PointerPressed {
-                    position,
-                    button: PointerButton::Primary,
-                } if bounds.contains(*position) => self
-                    .interaction
-                    .omochi
-                    .begin(Self::local_point(bounds, *position)),
-                ViewEvent::PointerMoved { position } if self.interaction.omochi.is_active() => self
-                    .interaction
-                    .omochi
-                    .moved(Self::local_point(bounds, *position)),
-                ViewEvent::PointerReleased {
-                    button: PointerButton::Primary,
-                    ..
-                }
-                | ViewEvent::PointerLeft
-                | ViewEvent::FocusChanged { focused: false }
-                    if self.interaction.omochi.is_active() =>
-                {
-                    self.interaction.omochi.end();
-                }
-                _ => {}
-            }
-            if self.interaction.omochi.is_animating() {
-                context.request_redraw_in(bounds.expanded(24.0));
-            }
-        }
+        self.interaction.feedback.observe_input(
+            self.omochi_enabled && context.theme().button_design.deforms(),
+            self.interaction.is_focused(),
+            bounds,
+            event,
+            context,
+        );
 
         match event {
             ViewEvent::FocusVisibilityChanged { visible } => {
@@ -1207,7 +1175,7 @@ impl View for Button {
                     + if label.is_empty() {
                         0.0
                     } else {
-                        context.theme.spacing.extra_small
+                        context.theme.button_design.icon_gap(context.theme)
                     }
             });
             let maximum_text_width = if constraints.maximum.width.is_finite() {
@@ -1641,6 +1609,61 @@ mod compatibility_tests {
                 .with_accessibility_nodes(&mut nodes),
         );
         (list, nodes)
+    }
+
+    #[test]
+    fn button_and_symbol_providers_change_independently_without_changing_activation() {
+        use crate::{components::SymbolSet, platform::KeyModifiers, theme::ButtonDesign};
+
+        let bounds = Rect::new(0.0, 0.0, 120.0, 32.0);
+        for base in [Theme::LIGHT, Theme::DARK] {
+            for design in [ButtonDesign::Omochi, ButtonDesign::Material3Expressive] {
+                for symbols in [SymbolSet::VkSymbols, SymbolSet::MaterialSymbols] {
+                    let mut theme = base.with_button_design(design).with_symbols(symbols);
+                    theme.motion = theme.motion.reduced();
+                    let button = Button::new("検索")
+                        .style(ButtonStyle::Primary)
+                        .leading_symbol(SymbolName::Search);
+                    let (rest, nodes) = render(&button, &theme, bounds);
+                    assert_eq!(nodes[0].label.as_deref(), Some("検索"));
+                    assert_eq!(nodes[0].role, AccessibilityRole::Button);
+                    assert!(nodes[0].focusable);
+                    assert!(rest.commands().iter().any(|command| matches!(
+                        command, DrawCommand::DrawSvg { command }
+                            if Some(&command.svg) == symbols.resolve(SymbolName::Search).as_ref()
+                    )));
+
+                    let mut text = crate::typography::TextMeasurer::new();
+                    let mut cx = EventContext::new(&theme, &theme.typography, &mut text);
+                    let center = Point::new(60.0, 16.0);
+                    button.handle_event(bounds, &ViewEvent::PointerPressed {
+                        position: center, button: PointerButton::Primary,
+                    }, &mut cx);
+                    if design == ButtonDesign::Material3Expressive {
+                        let (pressed, _) = render(&button, &theme, bounds);
+                        assert!(rest.commands().iter().any(|command| matches!(
+                            command, DrawCommand::FillRoundedRect { radius, .. } if *radius == 16.0
+                        )));
+                        assert!(pressed.commands().iter().any(|command| matches!(
+                            command, DrawCommand::FillRoundedRect { radius, .. } if *radius == 8.0
+                        )));
+                    }
+                    button.handle_event(bounds, &ViewEvent::PointerReleased {
+                        position: center, button: PointerButton::Primary,
+                    }, &mut cx);
+                    assert!(button.interaction().take_clicked());
+                    button.handle_event(bounds, &ViewEvent::KeyboardFocusRequested {
+                        bounds: Some(bounds),
+                    }, &mut cx);
+                    button.handle_event(bounds, &ViewEvent::KeyPressed {
+                        key: Key::Enter, modifiers: KeyModifiers::default(),
+                    }, &mut cx);
+                    assert!(button.interaction().take_clicked());
+                    let (_, focused) = render(&button, &theme, bounds);
+                    assert!(focused[0].focused);
+                }
+            }
+        }
     }
     #[test]
     fn symbol_labels_have_shared_padding_centering_and_one_accessible_button() {

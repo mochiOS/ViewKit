@@ -5,6 +5,7 @@ mod avatar;
 mod background;
 mod badge;
 mod button;
+mod button_feedback;
 mod card;
 mod checkbox;
 mod command_target;
@@ -96,7 +97,7 @@ pub use file_drop_target::{FileDropInteractionState, FileDropTarget};
 pub use help::{Help, HelpHost, HelpState};
 #[allow(deprecated)]
 pub use icon::IconName;
-pub use icon::{Icon, SymbolName};
+pub use icon::{Icon, SymbolName, SymbolSet};
 pub use icon_button::{IconButton, IconButtonInteractionState, IconButtonTone};
 pub use image::{Image, ImageContentMode};
 pub use list::{List, ListRow};
