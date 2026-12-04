@@ -466,8 +466,32 @@ pub fn render_offscreen_xrgb(
     width: u32,
     height: u32,
 ) -> Result<Vec<u32>, MochiOsBackendError> {
-    let viewport = Viewport::new(Size::new(width as f32, height as f32), width, height, 1.0);
     let mut font_system = create_font_system();
+    render_offscreen_with_font_system(display_list, width, height, &mut font_system)
+}
+
+/// Rasterizes a display list with the same fonts used to measure its text.
+pub fn render_offscreen_xrgb_with_text(
+    display_list: &DisplayList,
+    width: u32,
+    height: u32,
+    text: &mut crate::typography::TextMeasurer,
+) -> Result<Vec<u32>, MochiOsBackendError> {
+    for command in display_list.commands() {
+        if let DrawCommand::DrawText { command } = command {
+            text.synchronize_font_family(&command.font_family);
+        }
+    }
+    render_offscreen_with_font_system(display_list, width, height, text.font_system_mut())
+}
+
+fn render_offscreen_with_font_system(
+    display_list: &DisplayList,
+    width: u32,
+    height: u32,
+    font_system: &mut FontSystem,
+) -> Result<Vec<u32>, MochiOsBackendError> {
+    let viewport = Viewport::new(Size::new(width as f32, height as f32), width, height, 1.0);
     let mut swash_cache = SwashCache::new();
     let mut text_layout_cache = HashMap::new();
     let mut pixmap = None;
@@ -477,7 +501,7 @@ pub fn render_offscreen_xrgb(
         viewport,
         bounds,
         display_list,
-        &mut font_system,
+        font_system,
         &mut swash_cache,
         &mut text_layout_cache,
         &mut pixmap,

@@ -43,7 +43,7 @@ use buffer::{PhysicalDirtyRect, SharedBuffer};
 use connection::*;
 use gpu_renderer::GpuSceneRenderer;
 use present::damage_token_request;
-pub use renderer::render_offscreen_xrgb;
+pub use renderer::{render_offscreen_xrgb, render_offscreen_xrgb_with_text};
 use renderer::{TextLayoutKey, render_display_list};
 use surface::{
     CompositorSurface, attach_buffer, attach_gpu_scene, renderer_caps, set_cursor_image,
