@@ -1,7 +1,6 @@
 //! Iconコンポーネント
 //!
-//! アイコン資産はFigmaを正として再構築中です。公開APIは維持しますが、
-//! 新しい資産が登録されるまではアイコンを描画しません。
+//! Semantic icons resolved through the current theme's symbol set.
 
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::draw_command::DrawCommand;
@@ -34,25 +33,9 @@ impl SymbolSet {
     pub(crate) fn resolve(self, name: SymbolName) -> Option<SvgData> {
         match self {
             Self::VkSymbols => name.svg(),
-            Self::MaterialSymbols => material_symbol(name).or_else(|| name.svg()),
+            Self::MaterialSymbols => name.material_svg().or_else(|| name.svg()),
         }
     }
-}
-
-fn material_symbol(name: SymbolName) -> Option<SvgData> {
-    const SEARCH: &[u8] = include_bytes!("../../resources/material-symbols/search.svg");
-    const BACK: &[u8] = include_bytes!("../../resources/material-symbols/arrow_back.svg");
-    const EXPAND: &[u8] = include_bytes!("../../resources/material-symbols/expand_more.svg");
-    static SEARCH_GLYPH: OnceLock<Option<SvgData>> = OnceLock::new();
-    static BACK_GLYPH: OnceLock<Option<SvgData>> = OnceLock::new();
-    static EXPAND_GLYPH: OnceLock<Option<SvgData>> = OnceLock::new();
-    let (glyph, bytes) = match name {
-        SymbolName::Search => (&SEARCH_GLYPH, SEARCH),
-        SymbolName::ArrowLeft => (&BACK_GLYPH, BACK),
-        SymbolName::ChevronDown => (&EXPAND_GLYPH, EXPAND),
-        _ => return None,
-    };
-    glyph.get_or_init(|| SvgData::decode(bytes).ok()).clone()
 }
 
 #[deprecated(since = "2.1.0", note = "use `SymbolName` instead")]
@@ -236,17 +219,16 @@ mod tests {
     }
 
     #[test]
-    fn symbol_set_resolves_the_same_names_with_a_vk_fallback() {
+    fn every_semantic_symbol_has_an_embedded_material_glyph() {
+        for &name in SymbolName::ALL {
+            assert!(name.material_svg().is_some(), "missing Material glyph {name:?}");
+        }
         for name in [SymbolName::Search, SymbolName::ArrowLeft, SymbolName::ChevronDown] {
             let default = SymbolSet::VkSymbols.resolve(name).unwrap();
             let material = SymbolSet::MaterialSymbols.resolve(name).unwrap();
             assert_ne!(default, material);
             assert_eq!(SymbolSet::MaterialSymbols.resolve(name), Some(material));
         }
-        assert_eq!(
-            SymbolSet::MaterialSymbols.resolve(SymbolName::ChevronLeft),
-            SymbolSet::VkSymbols.resolve(SymbolName::ChevronLeft)
-        );
     }
 
     #[test]

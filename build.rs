@@ -143,7 +143,7 @@ fn generate_symbols(symbol_dir: &Path, out_dir: &Path) {
             .and_then(|name| name.to_str())
             .unwrap_or_else(|| panic!("symbol filename is not UTF-8: {}", path.display()));
         validate_symbol_name(name, &path);
-        validate_symbol_svg(&path);
+        validate_symbol_svg(&path, "0 0 24 24");
 
         let variant = symbol_variant(name);
         if !variants.insert(variant.clone()) {
@@ -245,10 +245,44 @@ fn generate_symbols(symbol_dir: &Path, out_dir: &Path) {
                 .expect("write unavailable compatibility symbol");
         }
     }
-    generated.push_str("        }\n    }\n}\n");
+    generated.push_str("        }\n    }\n");
+    generate_material_symbols(&mut generated, &variants);
+    generated.push_str("}\n");
 
     fs::write(out_dir.join("symbols.rs"), generated)
         .unwrap_or_else(|error| panic!("failed to write generated VK Symbols: {error}"));
+}
+
+fn generate_material_symbols(generated: &mut String, variants: &BTreeSet<String>) {
+    let dir = Path::new("resources/material-symbols");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mappings = fs::read_to_string(dir.join("mapping.tsv"))
+        .expect("could not read Material Symbols mapping");
+    let mut covered = BTreeSet::new();
+    let mut assets: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for line in mappings.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+        let (variant, asset) = line.split_once('\t').expect("invalid Material Symbols entry");
+        assert!(variants.contains(variant), "unknown ViewKit symbol: {variant}");
+        assert!(covered.insert(variant.to_owned()), "duplicate Material mapping: {variant}");
+        assert!(!asset.is_empty() && asset.bytes().all(|ch| ch.is_ascii_lowercase()
+            || ch.is_ascii_digit() || ch == b'_'), "invalid Material asset basename: {asset}");
+        assets.entry(asset).or_default().push(format!("Self::{variant}"));
+    }
+    assert_eq!(&covered, variants, "every ViewKit symbol needs a Material equivalent");
+
+    generated.push_str("\n    pub(crate) fn material_svg(self) -> Option<SvgData> {\n        match self {\n");
+    for (asset, group) in assets {
+        let filename = format!("{asset}.svg");
+        validate_symbol_svg(&dir.join(&filename), "0 -960 960 960");
+        let pattern = group.join(" | ");
+        writeln!(generated,
+            "            {pattern} => {{\n\
+             static SVG: OnceLock<Option<SvgData>> = OnceLock::new();\n\
+             SVG.get_or_init(|| SvgData::decode(include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/resources/material-symbols/{filename}\"))).ok()).clone()\n\
+             }},"
+        ).expect("write embedded Material symbol");
+    }
+    generated.push_str("        }\n    }\n");
 }
 
 fn validate_symbol_name(name: &str, path: &Path) {
@@ -267,12 +301,13 @@ fn validate_symbol_name(name: &str, path: &Path) {
     }
 }
 
-fn validate_symbol_svg(path: &Path) {
+fn validate_symbol_svg(path: &Path, view_box: &str) {
     let source = fs::read_to_string(path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-    for required in ["width=\"24\"", "height=\"24\"", "viewBox=\"0 0 24 24\""] {
+    let canvas = format!("viewBox=\"{view_box}\"");
+    for required in ["width=\"24\"", "height=\"24\"", &canvas] {
         if !source.contains(required) {
-            panic!("{} must use the 24x24 VK Symbols canvas", path.display());
+            panic!("{} must use the 24x24 symbol canvas ({view_box})", path.display());
         }
     }
     let lowercase = source.to_ascii_lowercase();
