@@ -160,10 +160,25 @@ impl MagneticSelectionMotion {
         fallback_center: f32,
         enabled: bool,
     ) -> MagneticSelectionSample {
-        if !enabled {
-            self.cancel(fallback_center);
+        if enabled {
+            return self.sample(fallback_center);
         }
-        self.sample(fallback_center)
+        let mut state = self.state.borrow_mut();
+        // Presentation can be disabled during a paint between pointer press
+        // and release. Keep that gesture alive and publish the final selection.
+        let completed = state.transition_active && !state.dragging;
+        let center = if state.dragging { state.target_center } else { fallback_center };
+        state.visual_center = center;
+        state.velocity = 0.0;
+        state.surface_direction = 0.0;
+        state.transition_active = state.dragging;
+        MagneticSelectionSample {
+            center,
+            direction: 0.0,
+            pull_distance: 0.0,
+            animating: false,
+            completed,
+        }
     }
 
     pub(super) fn sample(&self, fallback_center: f32) -> MagneticSelectionSample {
@@ -506,6 +521,20 @@ mod tests {
     use crate::draw_command::DisplayList;
     use crate::theme::Theme;
     use crate::typography::{TextMeasurer, Typography};
+
+    #[test]
+    fn disabled_selection_animation_does_not_cancel_the_pointer_gesture() {
+        let motion = MagneticSelectionMotion::default();
+        let centers = [15.0, 45.0, 75.0];
+        motion.begin_drag(45.0, 15.0, &centers);
+        let preview = motion.sample_for_motion(15.0, false);
+        assert_eq!(preview.center, 45.0);
+        assert!(!preview.animating && !preview.completed && motion.is_dragging());
+        motion.move_drag(75.0, &centers);
+        assert_eq!(motion.end_drag(75.0, &centers), 2);
+        assert!(motion.sample_for_motion(75.0, false).completed);
+        assert!(!motion.sample_for_motion(75.0, false).completed);
+    }
 
     #[test]
     fn resting_omochi_uses_the_exact_rigid_fill_border_and_shadow_commands() {
