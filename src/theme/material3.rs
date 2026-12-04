@@ -1,0 +1,375 @@
+//! Material color roles and the mochiOS desktop adaptation.
+//!
+//! Reference: https://m3.material.io/styles/color/the-color-system/
+//! Role values match AndroidX Material 3 revision 66ea9cc404a424fed77dbc050d7e6d3143ec8a6f
+//! (ColorLightTokens, ColorDarkTokens, and PaletteTokens).
+//! Sizes below are logical desktop units. Touch controls use a larger target.
+
+use super::{
+    BrowserTokens, ButtonDesign, Color, ColorTokens, ControlMetrics, CornerRadius, DesignSystem, Motion,
+    MotionTokens, RadiusTokens, ShellTokens, ShadowStyle, Theme,
+};
+use crate::{
+    components::SymbolSet,
+    typography::{FontFamily, FontWeight, TextStyle, Typography},
+};
+
+pub(super) const SMALL_RADIUS: f32 = 8.0;
+
+#[derive(Clone, Copy)]
+struct Roles {
+    primary: Color,
+    on_primary: Color,
+    primary_container: Color,
+    secondary: Color,
+    secondary_container: Color,
+    on_secondary_container: Color,
+    tertiary: Color,
+    tertiary_container: Color,
+    on_tertiary_container: Color,
+    error: Color,
+    on_error: Color,
+    error_container: Color,
+    on_error_container: Color,
+    surface: Color,
+    container_lowest: Color,
+    container_low: Color,
+    container: Color,
+    container_high: Color,
+    container_highest: Color,
+    on_surface: Color,
+    on_surface_variant: Color,
+    outline: Color,
+    outline_variant: Color,
+    inverse_surface: Color,
+    inverse_on_surface: Color,
+}
+
+const fn rgb(value: u32) -> Color {
+    Color::from_rgb_hex(value)
+}
+
+const LIGHT: Roles = Roles {
+    primary: rgb(0x6750a4),
+    on_primary: rgb(0xffffff),
+    primary_container: rgb(0xeaddff),
+    secondary: rgb(0x625b71),
+    secondary_container: rgb(0xe8def8),
+    on_secondary_container: rgb(0x1d192b),
+    tertiary: rgb(0x7d5260),
+    tertiary_container: rgb(0xffd8e4),
+    on_tertiary_container: rgb(0x31111d),
+    error: rgb(0xb3261e),
+    on_error: rgb(0xffffff),
+    error_container: rgb(0xf9dedc),
+    on_error_container: rgb(0x410e0b),
+    surface: rgb(0xfef7ff),
+    container_lowest: rgb(0xffffff),
+    container_low: rgb(0xf7f2fa),
+    container: rgb(0xf3edf7),
+    container_high: rgb(0xece6f0),
+    container_highest: rgb(0xe6e0e9),
+    on_surface: rgb(0x1d1b20),
+    on_surface_variant: rgb(0x49454f),
+    outline: rgb(0x79747e),
+    outline_variant: rgb(0xcac4d0),
+    inverse_surface: rgb(0x322f35),
+    inverse_on_surface: rgb(0xf5eff7),
+};
+
+const DARK: Roles = Roles {
+    primary: rgb(0xd0bcff),
+    on_primary: rgb(0x381e72),
+    primary_container: rgb(0x4f378b),
+    secondary: rgb(0xccc2dc),
+    secondary_container: rgb(0x4a4458),
+    on_secondary_container: rgb(0xe8def8),
+    tertiary: rgb(0xefb8c8),
+    tertiary_container: rgb(0x633b48),
+    on_tertiary_container: rgb(0xffd8e4),
+    error: rgb(0xf2b8b5),
+    on_error: rgb(0x601410),
+    error_container: rgb(0x8c1d18),
+    on_error_container: rgb(0xf9dedc),
+    surface: rgb(0x141218),
+    container_lowest: rgb(0x0f0d13),
+    container_low: rgb(0x1d1b20),
+    container: rgb(0x211f26),
+    container_high: rgb(0x2b2930),
+    container_highest: rgb(0x36343b),
+    on_surface: rgb(0xe6e0e9),
+    on_surface_variant: rgb(0xcac4d0),
+    outline: rgb(0x938f99),
+    outline_variant: rgb(0x49454f),
+    inverse_surface: rgb(0xe6e0e9),
+    inverse_on_surface: rgb(0x322f35),
+};
+
+const fn style(size: f32, height: f32, weight: FontWeight, tracking: f32) -> TextStyle {
+    TextStyle { family: FontFamily::Sans, size, weight, line_height: height, letter_spacing: tracking }
+}
+
+const TYPOGRAPHY: Typography = Typography {
+    display_large: style(36.0, 44.0, FontWeight::REGULAR, 0.0),
+    display_medium: style(28.0, 36.0, FontWeight::REGULAR, 0.0),
+    title_large: style(22.0, 28.0, FontWeight::REGULAR, 0.0),
+    title_medium: style(16.0, 24.0, FontWeight::MEDIUM, 0.15),
+    title_small: style(14.0, 20.0, FontWeight::MEDIUM, 0.1),
+    body: style(14.0, 20.0, FontWeight::REGULAR, 0.25),
+    label: style(14.0, 20.0, FontWeight::MEDIUM, 0.1),
+    caption: style(12.0, 16.0, FontWeight::REGULAR, 0.4),
+    code: TextStyle { family: FontFamily::Monospace, ..style(13.0, 20.0, FontWeight::REGULAR, 0.0) },
+};
+
+pub(super) const fn theme(mut base: Theme) -> Theme {
+    base.design_system = DesignSystem::Material3Expressive;
+    base.button_design = ButtonDesign::Material3Expressive;
+    base.symbols = SymbolSet::MaterialSymbols;
+    base.typography = TYPOGRAPHY;
+    base.controls = ControlMetrics {
+        small_height: 28.0,
+        height: 36.0,
+        large_height: 40.0,
+        touch_height: 48.0,
+        font_size: 14.0,
+        line_height: 20.0,
+        ..base.controls
+    };
+    base.radius = RadiusTokens {
+        small: SMALL_RADIUS,
+        medium: 12.0,
+        large: 16.0,
+        extra_large: 28.0,
+        card: 16.0,
+        ..base.radius
+    };
+    base.motion = MotionTokens {
+        omochi: crate::omochi::OmochiMotion { enabled: false, ..base.motion.omochi },
+        fast: Motion::spring(180, 100, 3800),
+        standard: Motion::spring(250, 100, 1600),
+        slow: Motion::spring(350, 100, 800),
+        selection: Motion::spring(250, 80, 380),
+        toggle: Motion::spring(240, 60, 800),
+        menu: Motion::spring(240, 80, 380),
+        menu_dismiss: Motion::spring(160, 100, 3800),
+        menu_closed_scale: 0.96,
+    };
+    let roles = if base.is_dark() { DARK } else { LIGHT };
+    apply_roles(base, roles)
+}
+
+pub(super) fn with_accent(theme: Theme, accent: Color) -> Theme {
+    let mut roles = roles(theme.is_dark());
+    if accent.alpha != 0 {
+        let mut foreground = accent.over(roles.surface);
+        for strength in [0, 20, 40, 60, 80, 100] {
+            foreground = layer(accent.over(roles.surface), roles.on_surface, strength);
+            if foreground.contrast_ratio(roles.container_high) >= 4.5 {
+                break;
+            }
+        }
+        roles.primary = foreground;
+        roles.on_primary = foreground.readable_foreground();
+        roles.primary_container = layer(roles.container, foreground, 18);
+    }
+    apply_roles(theme, roles)
+}
+
+const fn roles(dark: bool) -> Roles {
+    if dark { DARK } else { LIGHT }
+}
+
+const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
+    theme.colors = ColorTokens {
+        background: roles.surface,
+        surface: roles.container_lowest,
+        surface_subtle: roles.container_low,
+        surface_muted: roles.container_highest,
+        elevated_surface: roles.container_high,
+        text_primary: roles.on_surface,
+        text_secondary: roles.on_surface_variant,
+        text_tertiary: roles.on_surface_variant,
+        text_disabled: roles.on_surface.with_alpha(97),
+        accent: roles.primary,
+        accent_hovered: layer(roles.primary, roles.on_primary, 8),
+        accent_pressed: layer(roles.primary, roles.on_primary, 10),
+        accent_soft: roles.primary_container,
+        border: roles.outline_variant,
+        border_strong: roles.outline,
+        focus_ring: roles.primary,
+        destructive: roles.error,
+        destructive_hovered: layer(roles.error, roles.on_error, 8),
+        destructive_soft: roles.error_container,
+        ..theme.colors
+    };
+    theme = theme.recolor_components();
+    theme.button = button_tokens(theme, roles);
+    theme.text_field.background = roles.container_highest;
+    theme.text_field.disabled_background = roles.container_low;
+    theme.list.selected_foreground = roles.on_secondary_container;
+    theme.list.selected_background = roles.secondary_container;
+    theme.list.status_marker = roles.tertiary;
+    theme.switch.knob = roles.on_primary;
+    theme.switch.off_knob = roles.outline;
+    theme.switch.off_border = roles.outline;
+    theme.switch.knob_shadow = ShadowStyle::None;
+    theme.slider.track = roles.secondary_container;
+    theme.slider.knob = roles.primary;
+    theme.slider.hovered_knob = roles.primary;
+    theme.slider.knob_shadow = ShadowStyle::None;
+    theme.segmented_control.indicator_background = roles.secondary_container;
+    theme.segmented_control.selected_foreground = roles.on_secondary_container;
+    theme.segmented_control.indicator_shadow = ShadowStyle::None;
+    theme.segmented_control.radius = CornerRadius::Full;
+    theme.tabs.selected_background = roles.secondary_container;
+    theme.tabs.selected_foreground = roles.on_secondary_container;
+    theme.tabs.tongue_depth = 0.0;
+    theme.tabs.tongue_width = 0.0;
+    theme.card.background = roles.container_low;
+    theme.progress_bar.track = roles.secondary_container;
+    theme.tooltip.background = roles.inverse_surface;
+    theme.tooltip.foreground = roles.inverse_on_surface;
+    theme.tooltip.shadow = ShadowStyle::None;
+    theme.menu.compact_radius = SMALL_RADIUS;
+    theme.scrollbar.track_color = roles.on_surface.with_alpha(16);
+    theme.scrollbar.thumb_color = roles.on_surface.with_alpha(112);
+    theme.message_bubble.sent_foreground = roles.on_primary;
+    theme.badge.accent_foreground = roles.on_tertiary_container;
+    theme.badge.accent_background = roles.tertiary_container;
+    theme.shell = ShellTokens {
+        bar_background: roles.container.with_alpha(244),
+        window_background: roles.surface,
+        window_border: roles.outline,
+        inactive_window_border: roles.outline_variant,
+        title_bar_background: roles.container_low,
+        title_bar_border: roles.outline_variant,
+        primary_text: roles.on_surface,
+        inactive_title: roles.on_surface_variant,
+        inactive_control: roles.on_surface_variant,
+        secondary_text: roles.on_surface_variant,
+        tertiary_text: roles.on_surface_variant,
+        control: roles.on_surface,
+        control_hover: roles.on_surface.with_alpha(20),
+        close_hover: roles.error,
+        close_pressed: layer(roles.error, roles.on_error, 10),
+        content_background: roles.surface,
+        scrim: theme.dialog.backdrop,
+        panel_background: theme.surface.floating_background,
+        panel_border: theme.surface.floating_border,
+        field_background: roles.container_highest,
+        field_border: roles.outline_variant,
+        selection_soft: roles.secondary_container,
+        selection_border: roles.secondary,
+        item_hover: roles.on_surface.with_alpha(20),
+        item_enabled: roles.primary_container,
+        item_disabled: roles.on_surface.with_alpha(12),
+        inverse_surface: roles.inverse_surface,
+        inverse_text: roles.inverse_on_surface,
+        action: roles.primary,
+        action_hover: theme.colors.accent_hovered,
+        action_pressed: theme.colors.accent_pressed,
+        alert: roles.error,
+        ..theme.shell
+    };
+    theme.browser = BrowserTokens {
+        selection: roles.primary,
+        on_selection: roles.on_primary,
+        sidebar_selection: roles.secondary_container,
+        ..BrowserTokens::from_colors(theme.colors)
+    };
+    theme
+}
+
+pub(super) fn buttons(theme: &Theme) -> super::ButtonTokens {
+    if theme.design_system == DesignSystem::Material3Expressive {
+        return theme.button;
+    }
+    let mut roles = roles(theme.is_dark());
+    let base = if theme.is_dark() { Theme::DARK } else { Theme::LIGHT };
+    if theme.colors.accent != base.colors.accent {
+        roles.primary = theme.colors.accent;
+        roles.on_primary = roles.primary.readable_foreground();
+    }
+    button_tokens(*theme, roles)
+}
+
+const fn button_tokens(theme: Theme, roles: Roles) -> super::ButtonTokens {
+    let primary = palette(roles.primary, roles.on_primary);
+    super::ButtonTokens {
+        standard: palette(roles.secondary_container, roles.on_secondary_container),
+        primary,
+        accent: primary,
+        ghost: super::ButtonPalette {
+            rest: appearance(Color::TRANSPARENT, roles.primary),
+            hovered: appearance(roles.primary.with_alpha(20), roles.primary),
+            pressed: appearance(roles.primary.with_alpha(26), roles.primary),
+        },
+        danger: palette(roles.error_container, roles.on_error_container),
+        focus_ring: roles.primary,
+        height: theme.controls.height,
+        horizontal_padding: 16.0,
+        stroke_width: 0.0,
+        disabled_opacity: 0.38,
+        shadow: ShadowStyle::None,
+        pressed_shadow: ShadowStyle::None,
+        omochi_shadow: ShadowStyle::None,
+        ..theme.button
+    }
+}
+
+const fn appearance(background: Color, foreground: Color) -> super::ControlAppearance {
+    super::ControlAppearance { background, foreground, border: Color::TRANSPARENT }
+}
+
+const fn palette(background: Color, foreground: Color) -> super::ButtonPalette {
+    super::ButtonPalette {
+        rest: appearance(background, foreground),
+        hovered: appearance(layer(background, foreground, 8), foreground),
+        pressed: appearance(layer(background, foreground, 10), foreground),
+    }
+}
+
+const fn layer(base: Color, color: Color, percent: u16) -> Color {
+    const fn blend(a: u8, b: u8, percent: u16) -> u8 {
+        ((a as u16 * (100 - percent) + b as u16 * percent + 50) / 100) as u8
+    }
+    Color::rgb(
+        blend(base.red, color.red, percent),
+        blend(base.green, color.green, percent),
+        blend(base.blue, color.blue, percent),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semantic_text_pairs_meet_normal_text_contrast() {
+        for roles in [LIGHT, DARK] {
+            for (on, surface) in [
+                (roles.on_primary, roles.primary),
+                (roles.on_secondary_container, roles.secondary_container),
+                (roles.on_tertiary_container, roles.tertiary_container),
+                (roles.on_error_container, roles.error_container),
+                (roles.on_surface, roles.surface),
+                (roles.on_surface_variant, roles.container_highest),
+                (roles.inverse_on_surface, roles.inverse_surface),
+            ] {
+                assert!(on.contrast_ratio(surface) >= 4.5, "{on:?} on {surface:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn user_accents_preserve_text_and_focus_contrast_in_both_appearances() {
+        for base in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            for accent in [rgb(0x16242e), rgb(0xffffaa), rgb(0xff6464)] {
+                let theme = with_accent(base, accent);
+                let primary = theme.button.primary.rest;
+                assert!(primary.foreground.contrast_ratio(primary.background) >= 4.5);
+                assert!(theme.colors.focus_ring.contrast_ratio(theme.colors.elevated_surface) >= 4.5);
+            }
+        }
+    }
+}

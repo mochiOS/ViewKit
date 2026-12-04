@@ -1,38 +1,36 @@
 use crate::components::SymbolSet;
-use crate::theme::{ButtonDesign, Color, Theme};
+use crate::theme::{ButtonDesign, Color, DesignSystem, Theme};
 
 #[cfg(target_os = "mochios")]
 const SETTINGS_PATH: &str = "/var/config/appearance/settings.conf";
 
 const DEFAULT_FONT_SIZE: f32 = 13.0;
 
-#[cfg(target_os = "mochios")]
-const DEFAULT_ACCENT: usize = 0;
-
-#[cfg(not(target_os = "mochios"))]
-const DEFAULT_ACCENT: usize = 6;
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AppearanceSettings {
     appearance: usize,
-    accent: usize,
+    accent: Option<usize>,
     wallpaper: String,
     ui_scale: f32,
     font_size: f32,
-    button_design: ButtonDesign,
-    symbols: SymbolSet,
+    design_system: Option<DesignSystem>,
+    button_design: Option<ButtonDesign>,
+    symbols: Option<SymbolSet>,
+    reduced_motion: bool,
 }
 
 impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             appearance: 2,
-            accent: DEFAULT_ACCENT,
+            accent: None,
             wallpaper: String::from("/system/libraries/wallpapers/default.png"),
             ui_scale: 1.0,
             font_size: DEFAULT_FONT_SIZE,
-            button_design: ButtonDesign::default(),
-            symbols: SymbolSet::default(),
+            design_system: None,
+            button_design: None,
+            symbols: None,
+            reduced_motion: false,
         }
     }
 }
@@ -66,22 +64,22 @@ impl AppearanceSettings {
             };
             match key.trim() {
                 "appearance" => settings.appearance = parse_usize(value, 2, 2),
-                "accent" => settings.accent = parse_usize(value, DEFAULT_ACCENT, 5),
+                "accent" => settings.accent = value.trim().parse().ok().filter(|value| *value <= 5),
                 "wallpaper" => settings.wallpaper = value.trim().chars().take(256).collect(),
                 "ui_scale" => settings.ui_scale = parse_f32(value, 1.0, 0.75, 2.0),
                 "font_size" => settings.font_size = parse_f32(value, DEFAULT_FONT_SIZE, 10.0, 24.0),
+                "design_system" => settings.design_system = DesignSystem::from_config_value(value),
                 "button_design" => {
                     settings.button_design = [ButtonDesign::Omochi, ButtonDesign::Material3Expressive]
                         .into_iter()
-                        .find(|design| design.config_value() == value.trim())
-                        .unwrap_or_default();
+                        .find(|design| design.config_value() == value.trim());
                 }
                 "symbols" => {
                     settings.symbols = [SymbolSet::VkSymbols, SymbolSet::MaterialSymbols]
                         .into_iter()
-                        .find(|symbols| symbols.config_value() == value.trim())
-                        .unwrap_or_default();
+                        .find(|symbols| symbols.config_value() == value.trim());
                 }
+                "reduced_motion" => settings.reduced_motion = value.trim() == "true",
                 _ => {}
             }
         }
@@ -89,15 +87,22 @@ impl AppearanceSettings {
     }
 
     pub(crate) fn theme(&self) -> Theme {
-        let theme = if self.appearance == 1 {
-            Theme::DARK
-        } else {
-            Theme::LIGHT
-        };
-        let theme = theme
-            .with_button_design(self.button_design)
-            .with_symbols(self.symbols);
-        accent_color(self.accent).map_or(theme, |accent| theme.with_accent(accent))
+        let mut theme = self.design_system.unwrap_or_default().theme(self.appearance == 1);
+        if let Some(accent) = self.accent.and_then(accent_color) {
+            theme = theme.with_accent(accent);
+        }
+        if self.design_system.is_none()
+            && let Some(button_design) = self.button_design
+        {
+            theme = theme.with_button_design(button_design);
+        }
+        if let Some(symbols) = self.symbols {
+            theme = theme.with_symbols(symbols);
+        }
+        if self.reduced_motion {
+            theme.motion = theme.motion.reduced();
+        }
+        theme
     }
 
     pub(crate) fn ui_scale(&self) -> f64 {
@@ -168,7 +173,7 @@ mod tests {
 
         assert_eq!(
             settings.theme(),
-            Theme::DARK.with_accent(accent_color(4).unwrap())
+            Theme::MATERIAL_DARK.with_accent(accent_color(4).unwrap())
         );
         assert_eq!(settings.wallpaper, "/wall.png");
         assert_eq!(settings.ui_scale(), 1.5);
@@ -180,7 +185,7 @@ mod tests {
         let settings =
             AppearanceSettings::parse("appearance=9\naccent=invalid\nui_scale=8\nfont_size=2\n");
 
-        assert_eq!(settings.theme(), Theme::LIGHT);
+        assert_eq!(settings.theme(), Theme::MATERIAL_LIGHT);
         assert_eq!(settings.ui_scale(), 2.0);
         assert_eq!(settings.font_scale(), 10.0 / DEFAULT_FONT_SIZE);
     }
@@ -195,18 +200,19 @@ mod tests {
 
     #[test]
     fn providers_are_independent_from_theme_and_each_other() {
-        let settings = AppearanceSettings::parse("appearance=1\nsymbols=material\n");
-        assert_eq!(
-            settings.theme(),
-            Theme::DARK.with_symbols(SymbolSet::MaterialSymbols)
-        );
+        let settings = AppearanceSettings::parse("appearance=1\nsymbols=vk\n");
+        assert_eq!(settings.theme(), Theme::MATERIAL_DARK.with_symbols(SymbolSet::VkSymbols));
 
         let settings = AppearanceSettings::parse(
-            "appearance=2\nbutton_design=material3-expressive\nsymbols=unknown\n",
+            "design_system=omochi\nbutton_design=material3-expressive\nsymbols=material\n",
         );
         assert_eq!(
             settings.theme(),
-            Theme::LIGHT.with_button_design(ButtonDesign::Material3Expressive)
+            Theme::LIGHT.with_symbols(SymbolSet::MaterialSymbols)
         );
+
+        let legacy = AppearanceSettings::parse("button_design=omochi\nreduced_motion=true\n");
+        assert_eq!(legacy.theme().button_design, ButtonDesign::Omochi);
+        assert!(legacy.theme().motion.fast.duration.is_zero());
     }
 }

@@ -557,6 +557,10 @@ impl View for SwitchMark {
         Rectangle::new()
             .color(RectangleColor::Custom(track_color))
             .radius(CornerRadius::Full)
+            .border(super::BorderStyle::custom(
+                if position < 0.5 && self.enabled { context.theme.switch.off_border } else { Color::TRANSPARENT },
+                context.theme.switch.stroke_width,
+            ))
             .paint(bounds, context);
 
         let knob_left = bounds.origin.x + metrics.knob_inset;
@@ -569,7 +573,7 @@ impl View for SwitchMark {
         let knob_bounds = Rect::new(knob_x, knob_y, knob_width, metrics.knob_height);
 
         let knob_color = if self.enabled {
-            context.theme.switch.knob
+            if position < 0.5 { context.theme.switch.off_knob } else { context.theme.switch.knob }
         } else {
             context.theme.switch.disabled_knob
         };

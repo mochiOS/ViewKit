@@ -1,7 +1,7 @@
 use std::{
     cell::{Cell, OnceCell},
     rc::Rc,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use crate::{
@@ -42,10 +42,10 @@ impl ButtonFeedback {
     pub(super) fn animate_radius(
         &self,
         target: f32,
-        response: Duration,
+        motion: crate::theme::Motion,
         now: Instant,
     ) -> (f32, Option<Instant>) {
-        if response.is_zero() {
+        if motion.duration.is_zero() {
             self.0.radius.set(None);
             return (target, None);
         }
@@ -53,9 +53,9 @@ impl ButtonFeedback {
             Some((previous, spring)) if previous == target => spring,
             Some((_, spring)) => {
                 let current = spring.sample(now);
-                SpringAnimation::new(current.value, target, current.velocity, now, response)
+                SpringAnimation::with_motion(current.value, target, current.velocity, now, motion)
             }
-            None => SpringAnimation::new(target, target, 0.0, now, response),
+            None => SpringAnimation::with_motion(target, target, 0.0, now, motion),
         };
         self.0.radius.set(Some((target, spring)));
         let frame = spring.sample(now);

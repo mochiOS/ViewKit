@@ -362,6 +362,8 @@ pub struct SwitchTokens {
     pub on_hovered: Color,
     pub on_pressed: Color,
     pub knob: Color,
+    pub off_knob: Color,
+    pub off_border: Color,
     pub disabled_knob: Color,
     pub knob_border: Color,
     pub knob_shadow: ShadowStyle,
@@ -383,6 +385,8 @@ impl SwitchTokens {
             on_hovered: colors.accent_hovered,
             on_pressed: colors.accent_pressed,
             knob: Color::WHITE,
+            off_knob: Color::WHITE,
+            off_border: Color::TRANSPARENT,
             disabled_knob: Color::rgba(255, 255, 255, 170),
             knob_border: colors.border_strong,
             knob_shadow: ShadowStyle::Custom(ShadowSet::double(

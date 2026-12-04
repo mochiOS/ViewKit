@@ -12,6 +12,13 @@ impl Motion {
     pub const fn new(duration: Duration, easing: Easing) -> Self {
         Self { duration, easing }
     }
+
+    pub const fn spring(span_ms: u16, damping_percent: u8, stiffness: u16) -> Self {
+        Self::new(
+            Duration::from_millis(span_ms as u64),
+            Easing::Spring { span_ms, damping_percent, stiffness },
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

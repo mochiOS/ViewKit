@@ -4,8 +4,8 @@ use crate::theme::Color;
 
 pub const DEFAULT_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
-/// Critically damped motion sampled from elapsed time. Carry the sampled
-/// velocity into a retarget to preserve continuity when input interrupts it.
+/// Damped motion sampled from elapsed time. Carry the sampled velocity into a
+/// retarget to preserve continuity when input interrupts it.
 #[derive(Clone, Copy, Debug)]
 pub struct SpringAnimation {
     started_at: Instant,
@@ -13,6 +13,7 @@ pub struct SpringAnimation {
     target: f32,
     velocity: f32,
     frequency: f32,
+    damping: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -43,7 +44,26 @@ impl SpringAnimation {
             } else {
                 3.8 / response.as_secs_f32().max(0.001)
             },
+            damping: 1.0,
         }
+    }
+
+    pub(crate) fn with_motion(
+        from: f32,
+        target: f32,
+        velocity: f32,
+        started_at: Instant,
+        motion: crate::theme::Motion,
+    ) -> Self {
+        let mut spring = Self::new(from, target, velocity, started_at, motion.duration);
+        if let Easing::Spring { damping_percent, stiffness, .. } = motion.easing
+            && stiffness != 0
+            && !motion.duration.is_zero()
+        {
+            spring.frequency = f32::from(stiffness).sqrt();
+            spring.damping = f32::from(damping_percent.clamp(1, 100)) / 100.0;
+        }
+        spring
     }
 
     pub fn sample(self, now: Instant) -> SpringSample {
@@ -56,10 +76,21 @@ impl SpringAnimation {
         }
         let elapsed = now.saturating_duration_since(self.started_at).as_secs_f32();
         let displacement = self.from - self.target;
-        let coefficient = self.velocity + self.frequency * displacement;
-        let decay = (-self.frequency * elapsed).exp();
-        let value = self.target + (displacement + coefficient * elapsed) * decay;
-        let velocity = (self.velocity - self.frequency * coefficient * elapsed) * decay;
+        let attenuation = self.damping * self.frequency;
+        let coefficient = self.velocity + attenuation * displacement;
+        let decay = (-attenuation * elapsed).exp();
+        let (offset, rate) = if self.damping == 1.0 {
+            (displacement + coefficient * elapsed, coefficient)
+        } else {
+            let oscillation = self.frequency * (1.0 - self.damping * self.damping).sqrt();
+            let (sin, cos) = (oscillation * elapsed).sin_cos();
+            (
+                displacement * cos + coefficient * sin / oscillation,
+                -displacement * oscillation * sin + coefficient * cos,
+            )
+        };
+        let value = self.target + offset * decay;
+        let velocity = (rate - attenuation * offset) * decay;
         let tolerance = (displacement.abs() * 0.0005).max(0.0005);
         if !self.frequency.is_finite()
             || elapsed >= 3.0
@@ -90,6 +121,8 @@ pub enum Easing {
 
     EaseInOutCubic,
     EaseInCubic,
+    /// Finite sampling window for a unit-mass damped spring.
+    Spring { span_ms: u16, damping_percent: u8, stiffness: u16 },
 }
 
 impl Easing {
@@ -114,6 +147,20 @@ impl Easing {
 
                     1.0 - value * value * value / 2.0
                 }
+            }
+            Self::Spring { span_ms, damping_percent, stiffness } => {
+                if progress == 1.0 || span_ms == 0 || stiffness == 0 {
+                    return 1.0;
+                }
+                let elapsed = progress * f32::from(span_ms) / 1000.0;
+                let angular_time = f32::from(stiffness).sqrt() * elapsed;
+                let damping = f32::from(damping_percent.min(100)) / 100.0;
+                if damping == 1.0 {
+                    return 1.0 - (1.0 + angular_time) * (-angular_time).exp();
+                }
+                let reduced = (1.0 - damping * damping).sqrt();
+                let (sin, cos) = (reduced * angular_time).sin_cos();
+                1.0 - (-damping * angular_time).exp() * (cos + damping * sin / reduced)
             }
         }
     }

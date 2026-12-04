@@ -4,9 +4,11 @@ mod button_design;
 mod color;
 mod control;
 mod control_metrics;
+mod design;
 mod divider;
 mod figma;
 mod layout;
+mod material3;
 mod motion;
 mod radius;
 mod scrollbar;
@@ -28,6 +30,7 @@ pub use control::{
     StepperTokens, SurfaceTokens, SwitchTokens, TabsTokens, TextFieldTokens, TooltipTokens,
 };
 pub use control_metrics::{ControlMetrics, ControlSize, RowDensity};
+pub use design::DesignSystem;
 pub use divider::{DividerThickness, DividerTokens};
 pub use figma::{
     AccentColorTokens, BackgroundColorTokens, BorderColorTokens, ErrorColorTokens,

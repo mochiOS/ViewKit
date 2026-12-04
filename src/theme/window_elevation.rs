@@ -42,7 +42,7 @@ pub const BORDER_ALPHA: u8 = 24;
 pub const INACTIVE_BORDER_ALPHA: u8 = 16;
 
 /// Shared desktop surface corner setback, in logical pixels.
-pub const CORNER_RADIUS: f32 = 26.5;
+pub const CORNER_RADIUS: f32 = 16.0;
 
 impl Layer {
     /// Converts the logical shadow extent into physical pixels without changing opacity.

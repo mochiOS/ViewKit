@@ -1189,6 +1189,7 @@ where
         }
         let font_scale = appearance.font_scale();
         self.appearance = appearance;
+        Theme::set_current(self.appearance.theme());
         self.app.appearance_changed();
         self.theme = self.app.theme().unwrap_or_else(|| self.appearance.theme());
         Theme::set_current(self.theme);
@@ -1514,6 +1515,7 @@ pub fn run<A>() -> Result<(), ViewKitError>
 where
     A: App,
 {
+    Theme::set_current(AppearanceSettings::load().theme());
     let app = A::new();
     let options = app.window_for(WindowId::PRIMARY);
     options.validate()?;

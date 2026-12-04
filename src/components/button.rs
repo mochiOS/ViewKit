@@ -737,9 +737,9 @@ impl View for Button {
         let radius = self.radius.or_else(|| context.inherited_corner_radius().map(CornerRadius::Custom))
             .unwrap_or_else(|| {
                 let target = design.radius(tokens, visual_state);
-                let Some(response) = design.shape_response(context.theme) else { return target };
+                let Some(motion) = design.shape_motion(context.theme) else { return target };
                 let target = target.resolve(&context.theme.radius, bounds.size.width, bounds.size.height);
-                let (radius, next) = self.interaction.feedback.animate_radius(target, response, now);
+                let (radius, next) = self.interaction.feedback.animate_radius(target, motion, now);
                 if let Some(next) = next {
                     context.request_redraw_in_at(bounds.expanded(16.0), next);
                 }

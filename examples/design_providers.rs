@@ -1,7 +1,7 @@
 use viewkit::prelude::*;
 
 struct DesignProviders {
-    buttons: State<usize>,
+    design: State<usize>,
     symbols: State<usize>,
     appearance: State<usize>,
     last_action: State<&'static str>,
@@ -12,7 +12,7 @@ impl App for DesignProviders {
 
     fn new() -> Self {
         Self {
-            buttons: State::new(initial_choice("VIEWKIT_PREVIEW_BUTTONS", "material")),
+            design: State::new(initial_choice("VIEWKIT_PREVIEW_DESIGN", "material")),
             symbols: State::new(initial_choice("VIEWKIT_PREVIEW_SYMBOLS", "material")),
             appearance: State::new(initial_choice("VIEWKIT_PREVIEW_APPEARANCE", "dark")),
             last_action: State::new("未操作"),
@@ -24,22 +24,17 @@ impl App for DesignProviders {
     }
 
     fn theme(&self) -> Option<Theme> {
-        let base = if self.appearance.get() == 1 {
-            Theme::DARK
+        let design = if self.design.get() == 1 {
+            DesignSystem::Material3Expressive
         } else {
-            Theme::LIGHT
-        };
-        let buttons = if self.buttons.get() == 1 {
-            ButtonDesign::Material3Expressive
-        } else {
-            ButtonDesign::Omochi
+            DesignSystem::Omochi
         };
         let symbols = if self.symbols.get() == 1 {
             SymbolSet::MaterialSymbols
         } else {
             SymbolSet::VkSymbols
         };
-        Some(base.with_button_design(buttons).with_symbols(symbols))
+        Some(design.theme(self.appearance.get() == 1).with_symbols(symbols))
     }
 
     fn body(&self, _context: &ViewContext) -> Self::Body {
@@ -58,10 +53,10 @@ impl App for DesignProviders {
                     .gap(StackGap::Medium)
                     .child(Text::styled("デザインプロバイダー", TextRole::TitleMedium))
                     .child(
-                        SegmentedControl::new(self.buttons.binding())
+                        SegmentedControl::new(self.design.binding())
                             .item(0, "omochi")
                             .item(1, "Material 3 Expressive")
-                            .accessibility_label("ボタンの外観")
+                            .accessibility_label("デザインシステム")
                             .width(336.0),
                     )
                     .child(

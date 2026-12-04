@@ -4,7 +4,7 @@
 
 use super::{
     AvatarTokens, BadgeTokens, BrowserTokens, ButtonDesign, ButtonTokens, CardTokens, Color, ColorTokens,
-    ControlMetrics, DialogTokens, DividerTokens, FigmaColorTokens, FigmaTokens, LayoutTokens,
+    ControlMetrics, DesignSystem, DialogTokens, DividerTokens, FigmaColorTokens, FigmaTokens, LayoutTokens,
     ListTokens, MenuTokens, MessageBubbleTokens, MotionTokens, PickerTokens, PopoverTokens,
     ProgressBarTokens, RadiusTokens, ScrollBarTokens, SegmentedControlTokens,
     SelectionControlTokens, ShadowTokens, ShellTokens, SliderTokens, SpacingTokens, StepperTokens,
@@ -15,6 +15,8 @@ use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
+    pub design_system: DesignSystem,
+    dark: bool,
     pub symbols: SymbolSet,
     pub button_design: ButtonDesign,
     pub colors: ColorTokens,
@@ -53,6 +55,8 @@ pub struct Theme {
 
 impl Theme {
     pub const LIGHT: Self = Self {
+        design_system: DesignSystem::Omochi,
+        dark: false,
         symbols: SymbolSet::VkSymbols,
         button_design: ButtonDesign::Omochi,
         colors: colors_from_figma(FigmaTokens::LIGHT, false),
@@ -99,6 +103,8 @@ impl Theme {
         browser: BrowserTokens::from_colors(colors_from_figma(FigmaTokens::LIGHT, false)),
     };
     pub const DARK: Self = Self {
+        design_system: DesignSystem::Omochi,
+        dark: true,
         symbols: SymbolSet::VkSymbols,
         button_design: ButtonDesign::Omochi,
         colors: colors_from_figma(FigmaTokens::DARK, true),
@@ -144,7 +150,13 @@ impl Theme {
         shell: ShellTokens::DARK,
         browser: BrowserTokens::from_colors(colors_from_figma(FigmaTokens::DARK, true)),
     };
-    pub const DEFAULT: Self = Theme::LIGHT;
+    pub const MATERIAL_LIGHT: Self = super::material3::theme(Self::LIGHT);
+    pub const MATERIAL_DARK: Self = super::material3::theme(Self::DARK);
+    pub const DEFAULT: Self = Self::MATERIAL_LIGHT;
+
+    pub const fn is_dark(self) -> bool {
+        self.dark
+    }
 
     /// Chooses tintable interface icons independently of the control design.
     #[must_use]
@@ -162,7 +174,10 @@ impl Theme {
 
     #[must_use]
     pub fn with_accent(mut self, accent: Color) -> Self {
-        let dark = self.colors.background == Self::DARK.colors.background;
+        if self.design_system == DesignSystem::Material3Expressive {
+            return super::material3::with_accent(self, accent);
+        }
+        let dark = self.dark;
         self.colors.accent = accent;
         self.colors.accent_hovered = mix(accent, Color::WHITE, 36);
         self.colors.accent_pressed = mix(accent, Color::BLACK, 28);
@@ -174,7 +189,11 @@ impl Theme {
         self.shell.selection_soft = accent.with_alpha(if dark { 48 } else { 28 });
         self.shell.selection_border = accent.with_alpha(if dark { 112 } else { 72 });
         self.browser.selection = accent;
-        self.button = ButtonTokens::from_colors(self.colors, dark);
+        self.recolor_components()
+    }
+
+    pub(super) const fn recolor_components(mut self) -> Self {
+        self.button = ButtonTokens::from_colors(self.colors, self.dark);
         self.text_field = TextFieldTokens::from_colors(self.colors);
         self.list = ListTokens::from_colors(self.colors);
         self.dialog = DialogTokens::from_colors(self.colors);
