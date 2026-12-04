@@ -155,10 +155,20 @@ reference = "https://developer.android.com/develop/ui/compose/components/split-b
 cargo_tests = ["components::split_button::tests::material_split_button_morphs_inner_corners_and_honors_reduced_motion"]
 
 [[rule]]
+id = "standard-button-group"
+title = "Standard button groups stay on one line, move extra actions into a native menu, and animate press expansion"
+reference = "https://developer.android.com/develop/ui/compose/components/button-group"
+cargo_tests = [
+    "components::button_group::tests::standard_group_expands_the_pressed_action_and_caps_neighbor_compression",
+    "components::button_group::tests::standard_group_overflow_preserves_order_and_keyboard_access",
+    "components::button_group::tests::standard_group_width_motion_reverses_with_constant_total_width",
+]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for standard button-group overflow, remaining split button variants, toolbars, progress mode transitions, and navigation variants."
+missing = "Independent checks are still needed for remaining split button variants, toolbars, progress mode transitions, and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"

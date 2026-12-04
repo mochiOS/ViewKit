@@ -17,6 +17,8 @@ use crate::{
 };
 
 pub(super) const SMALL_RADIUS: f32 = 8.0;
+// StandardButtonGroupSmallTokens 41.1.19 uses Space150 and 15% expansion.
+pub(super) const STANDARD_BUTTON_GROUP: (f32, f32) = (12.0, 0.15);
 
 pub(super) fn split_button(
     theme: &Theme,

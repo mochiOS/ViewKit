@@ -436,7 +436,7 @@ impl Button {
         }
     }
 
-    fn horizontal_padding(&self, theme: &Theme) -> f32 {
+    pub(super) fn horizontal_padding(&self, theme: &Theme) -> f32 {
         // Symbol-only buttons share IconButton's square target and padding.
         if self.leading_symbol.is_some()
             && self.label.as_ref().is_some_and(|label| label.is_empty())
@@ -451,6 +451,14 @@ impl Button {
             }
         } else {
             self.size.horizontal_padding(theme)
+        }
+    }
+
+    pub(super) fn compressible_horizontal_padding(&self, theme: &Theme) -> f32 {
+        if self.content.is_some() && !self.content_padding {
+            0.0
+        } else {
+            self.horizontal_padding(theme)
         }
     }
 
@@ -657,15 +665,17 @@ impl Button {
         }
     }
 
-}
 
-impl View for Button {
-    fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
+    pub(super) fn paint_with_horizontal_padding(
+        &self,
+        bounds: Rect,
+        context: &mut PaintContext<'_>,
+        horizontal_padding: f32,
+    ) {
         if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
             return;
         }
 
-        let horizontal_padding = self.horizontal_padding(context.theme);
         let label_role = self.size.text_role();
         let mut label_style = context.typography.style(label_role);
         if matches!(self.size, ButtonSize::Medium | ButtonSize::Touch) {
@@ -934,6 +944,13 @@ impl View for Button {
             context.display_list.push(DrawCommand::PopClip);
         }
         context.display_list.push(DrawCommand::PopClip);
+    }
+}
+
+impl View for Button {
+    fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
+        let padding = self.horizontal_padding(context.theme);
+        self.paint_with_horizontal_padding(bounds, context, padding);
     }
 
     fn handle_event(

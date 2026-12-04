@@ -92,6 +92,13 @@ impl ButtonDesign {
         }
     }
 
+    pub(crate) fn standard_group(self, theme: &Theme) -> (f32, f32) {
+        match self {
+            Self::Omochi => (theme.spacing.small, 0.0),
+            Self::Material3Expressive => super::material3::STANDARD_BUTTON_GROUP,
+        }
+    }
+
     pub(crate) fn deforms(self) -> bool {
         matches!(self, Self::Omochi)
     }

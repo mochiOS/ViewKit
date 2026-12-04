@@ -1,6 +1,6 @@
 //! An icon button that opens a standard command menu.
 use super::{
-    Button, ButtonInteractionState, ButtonSize, ButtonStyle, IconButton,
+    Button, ButtonInteractionState, ButtonSize, ButtonStyle, IconButton, IconButtonTone,
     IconButtonInteractionState, SymbolName,
 };
 use crate::{
@@ -17,6 +17,8 @@ use std::{
 struct OptionItem {
     label: String,
     enabled: bool,
+    checked: bool,
+    destructive: bool,
     callback: Rc<RefCell<Box<dyn FnMut()>>>,
 }
 
@@ -28,6 +30,7 @@ pub struct MenuButton {
     label: String,
     symbol: SymbolName,
     size: ButtonSize,
+    tone: IconButtonTone,
     enabled: bool,
     interaction: IconButtonInteractionState,
     clicked: Rc<Cell<bool>>,
@@ -42,6 +45,7 @@ impl MenuButton {
             label: label.into(),
             symbol,
             size: ButtonSize::Small,
+            tone: IconButtonTone::Plain,
             enabled: true,
             interaction: IconButtonInteractionState::new(),
             clicked: Rc::new(Cell::new(false)),
@@ -55,6 +59,10 @@ impl MenuButton {
         self.size = size;
         self
     }
+    pub(super) fn tone(mut self, tone: IconButtonTone) -> Self {
+        self.tone = tone;
+        self
+    }
     /// Enables or disables both button activation and command dispatch.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
@@ -65,6 +73,8 @@ impl MenuButton {
         self.options.push(OptionItem {
             label: label.into(),
             enabled: true,
+            checked: false,
+            destructive: false,
             callback: Rc::new(RefCell::new(Box::new(callback))),
         });
         self
@@ -74,7 +84,19 @@ impl MenuButton {
         self.options.push(OptionItem {
             label: label.into(),
             enabled: false,
+            checked: false,
+            destructive: false,
             callback: Rc::new(RefCell::new(Box::new(|| {}))),
+        });
+        self
+    }
+    pub(super) fn button_action(mut self, button: Rc<Button>) -> Self {
+        self.options.push(OptionItem {
+            label: button.action_label(),
+            enabled: button.action_enabled(),
+            checked: button.action_checked(),
+            destructive: button.action_destructive(),
+            callback: Rc::new(RefCell::new(Box::new(move || button.activate_from_menu()))),
         });
         self
     }
@@ -82,6 +104,7 @@ impl MenuButton {
         let clicked = self.clicked.clone();
         IconButton::with_interaction(self.symbol, self.interaction.clone())
             .size(self.size)
+            .tone(self.tone)
             .enabled(self.enabled)
             .accessibility_label(self.label.clone())
             .on_click(move || clicked.set(true))
@@ -170,8 +193,8 @@ impl MenuButton {
                         command_id: u32::try_from(i + 1).unwrap_or(u32::MAX),
                         label: o.label.clone(),
                         enabled: o.enabled,
-                        checked: false,
-                        destructive: false,
+                        checked: o.checked,
+                        destructive: o.destructive,
                         separator: false,
                     })
                     .collect(),
