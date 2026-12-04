@@ -174,10 +174,16 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "progress-mode-changes"
+title = "Switching between unknown and measured progress preserves layout, semantics, and reduced motion"
+reference = "https://developer.android.com/develop/ui/compose/components/progress"
+cargo_tests = ["components::progress_bar::tests::material_progress_mode_changes_keep_size_and_report_only_measured_values"]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for toolbars, progress mode transitions, and navigation variants."
+missing = "Independent checks are still needed for toolbar and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"

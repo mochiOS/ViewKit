@@ -429,6 +429,68 @@ mod tests {
     }
 
     #[test]
+    fn material_progress_mode_changes_keep_size_and_report_only_measured_values() {
+        for mut theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let regular_motion = theme.motion;
+            for reduced in [false, true] {
+                theme.motion = if reduced {
+                    regular_motion.reduced()
+                } else {
+                    regular_motion
+                };
+                for (circular, wavy) in [(false, false), (true, false), (false, true), (true, true)] {
+                    let mut text = TextMeasurer::new();
+                    let mut initial_size = None;
+                    for value in [None, Some(0.42), Some(1.0), None] {
+                        let mut indicator = value
+                            .map_or_else(ProgressBar::indeterminate, ProgressBar::new)
+                            .accessibility_label("Installing update");
+                        if circular {
+                            indicator = indicator.circular();
+                        }
+                        if wavy {
+                            indicator = indicator.wavy();
+                        }
+                        let size = indicator.measure(
+                            Constraints::loose(Size::new(240.0, 80.0)),
+                            &mut MeasureContext {
+                                theme: &theme,
+                                typography: &theme.typography,
+                                text_measurer: &mut text,
+                            },
+                        );
+                        assert_eq!(size, *initial_size.get_or_insert(size));
+                        let bounds = Rect::new(10.0, 8.0, size.width, size.height);
+                        let mut display = DisplayList::new();
+                        let mut redraw = crate::view::RedrawSchedule::new();
+                        let mut nodes = Vec::new();
+                        indicator.paint(
+                            bounds,
+                            &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                                .with_redraw_schedule(&mut redraw)
+                                .with_accessibility_nodes(&mut nodes),
+                        );
+                        let [node] = nodes.as_slice() else {
+                            panic!("Expected one progress indicator");
+                        };
+                        assert_eq!(node.bounds, bounds);
+                        assert_eq!(node.role, AccessibilityRole::ProgressIndicator);
+                        assert_eq!(node.label.as_deref(), Some("Installing update"));
+                        assert_eq!(node.numeric_value, value);
+                        assert_eq!(node.numeric_minimum, value.map(|_| 0.0));
+                        assert_eq!(node.numeric_maximum, value.map(|_| 1.0));
+                        assert_eq!(
+                            redraw.deadline().is_some(),
+                            !reduced && (value.is_none() || wavy && value == Some(0.42)),
+                        );
+                        assert!(!display.commands().is_empty());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn indeterminate_progress_paints_two_moving_segments_with_clear_track_gaps() {
         let profile = Theme::MATERIAL_LIGHT.progress_bar.linear_motion;
         let phase = |ms| motion::linear_segments(Duration::from_millis(ms), profile);
