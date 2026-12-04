@@ -33,6 +33,7 @@ pub struct ConnectedButtonGroup {
     items: Vec<Item>,
     identity: AccessibilityIdentity,
     label: String,
+    selection_required: bool,
 }
 
 impl ConnectedButtonGroup {
@@ -42,7 +43,15 @@ impl ConnectedButtonGroup {
             items: Vec::new(),
             identity: crate::accessibility::next_interaction_identity(),
             label: label.into(),
+            selection_required: false,
         }
+    }
+
+    /// Keep at least one displayed choice selected when the user toggles an item.
+    /// Supply an initial selection from the items in this group.
+    pub fn selection_required(mut self) -> Self {
+        self.selection_required = true;
+        self
     }
 
     pub fn item(mut self, value: usize, label: impl Into<String>, enabled: bool) -> Self {
@@ -67,8 +76,6 @@ impl ConnectedButtonGroup {
         let symbol = tokens
             .connected
             .map_or(SymbolName::Checkmark, |group| group.selected_symbol);
-        let selection = self.selection.clone();
-        let value = item.value;
         Button::with_interaction(item.interaction.clone())
             .size(ButtonSize::Large)
             .style(ButtonStyle::Custom {
@@ -102,13 +109,23 @@ impl ConnectedButtonGroup {
                             .color(foreground),
                     ),
             )
-            .on_click(move || {
-                selection.update_if_changed(|values| {
-                    if !values.remove(&value) {
-                        values.insert(value);
-                    }
-                });
-            })
+    }
+
+    fn toggle(&self, value: usize) {
+        let mut selected = self.selection.get();
+        if selected.contains(&value) {
+            if self.selection_required
+                && !self.items.iter().any(|item| {
+                    item.value != value && selected.contains(&item.value)
+                })
+            {
+                return;
+            }
+            selected.remove(&value);
+        } else {
+            selected.insert(value);
+        }
+        self.selection.set_if_changed(selected);
     }
 
     fn layout(&self, origin: Point, available: Size, context: &mut MeasureContext<'_>) -> Vec<Rect> {
@@ -267,6 +284,9 @@ impl View for ConnectedButtonGroup {
         for (item, target) in self.items.iter().zip(targets) {
             let button = self.button(item, selected.contains(&item.value), context.theme());
             let item_result = button.handle_event(target, event, context);
+            if item.interaction.take_clicked() {
+                self.toggle(item.value);
+            }
             result = result.merge(item_result);
             if item_result.is_consumed() && !event.requires_broadcast() {
                 break;
@@ -333,6 +353,37 @@ mod tests {
         click(targets[0], &mut context);
         click(targets[1], &mut context);
         assert!(selection.get().is_empty());
+    }
+
+    #[test]
+    fn required_selection_keeps_the_last_checked_choice() {
+        let selection = State::new(BTreeSet::from([0, 99]));
+        let group = filters(&selection).selection_required();
+        let theme = Theme::MATERIAL_DARK;
+        let mut text = TextMeasurer::new();
+        let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+        let bounds = Rect::new(0.0, 0.0, 360.0, TARGET);
+        let targets = group.layout(bounds.origin, bounds.size, &mut context.measure_context());
+        let press = |index: usize, context: &mut EventContext<'_>| {
+            group.handle_event(
+                bounds,
+                &ViewEvent::KeyboardFocusRequested { bounds: Some(targets[index]) },
+                context,
+            );
+            group.handle_event(
+                bounds,
+                &ViewEvent::KeyPressed { key: Key::Enter, modifiers: KeyModifiers::default() },
+                context,
+            );
+        };
+        press(0, &mut context);
+        assert_eq!(selection.get(), BTreeSet::from([0, 99]));
+        press(1, &mut context);
+        assert_eq!(selection.get(), BTreeSet::from([0, 1, 99]));
+        press(0, &mut context);
+        assert_eq!(selection.get(), BTreeSet::from([1, 99]));
+        press(1, &mut context);
+        assert_eq!(selection.get(), BTreeSet::from([1, 99]));
     }
 
     #[test]
