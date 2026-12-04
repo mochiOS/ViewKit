@@ -1,11 +1,15 @@
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::geometry::{Rect, Size};
+use crate::theme::{Color, ProgressBarTokens};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
 use super::{Rectangle, RectangleColor};
 
 pub struct ProgressBar {
-    value: f32,
+    value: Option<f32>,
     minimum: f32,
     maximum: f32,
     enabled: bool,
@@ -15,12 +19,17 @@ pub struct ProgressBar {
 impl ProgressBar {
     pub fn new(value: f32) -> Self {
         Self {
-            value,
+            value: Some(value),
             minimum: 0.0,
             maximum: 1.0,
             enabled: true,
             accessibility_label: None,
         }
+    }
+
+    /// Indicates ongoing work whose completion fraction is unknown.
+    pub fn indeterminate() -> Self {
+        Self { value: None, ..Self::new(0.0) }
     }
 
     pub fn range(mut self, minimum: f32, maximum: f32) -> Self {
@@ -41,17 +50,15 @@ impl ProgressBar {
         self
     }
 
-    fn clamped_value(&self) -> f32 {
-        if self.value.is_finite() {
-            self.value.clamp(self.minimum, self.maximum)
-        } else {
-            self.minimum
-        }
+    fn clamped_value(&self) -> Option<f32> {
+        self.value.map(|value| {
+            if value.is_finite() { value.clamp(self.minimum, self.maximum) } else { self.minimum }
+        })
     }
 
-    fn progress(&self) -> f32 {
+    fn progress(&self, value: f32) -> f32 {
         let minimum = f64::from(self.minimum);
-        ((f64::from(self.clamped_value()) - minimum) / (f64::from(self.maximum) - minimum)) as f32
+        ((f64::from(value) - minimum) / (f64::from(self.maximum) - minimum)) as f32
     }
 }
 
@@ -93,13 +100,30 @@ impl View for ProgressBar {
 
         let mut node = AccessibilityNode::new(AccessibilityRole::ProgressIndicator, bounds);
         node.label = self.accessibility_label.clone();
-        node.numeric_value = Some(self.clamped_value());
-        node.numeric_minimum = Some(self.minimum);
-        node.numeric_maximum = Some(self.maximum);
+        let value = self.clamped_value();
+        node.numeric_value = value;
+        node.numeric_minimum = value.map(|_| self.minimum);
+        node.numeric_maximum = value.map(|_| self.maximum);
         node.enabled = self.enabled;
         context.record_accessibility(node);
 
-        let fill_width = track.size.width * self.progress();
+        let Some(value) = value else {
+            let animated = self.enabled && !context.theme.motion.fast.duration.is_zero();
+            let segments = if animated {
+                // The phase persists across declarative view rebuilds.
+                static ORIGIN: OnceLock<Instant> = OnceLock::new();
+                let origin = *ORIGIN.get_or_init(Instant::now);
+                let now = Instant::now();
+                context.request_redraw_in_at(bounds, now + Duration::from_millis(16));
+                moving_segments(now.saturating_duration_since(origin))
+            } else {
+                [(0.35, 0.65), (1.0, 1.0)]
+            };
+            paint_indeterminate(track, tokens, track_color, fill_color, segments, context);
+            return;
+        };
+
+        let fill_width = track.size.width * self.progress(value);
         let track_start = if tokens.track_gap > 0.0 {
             (fill_width + tokens.track_gap.min(fill_width)).min(track.size.width)
         } else {
@@ -148,6 +172,66 @@ impl View for ProgressBar {
     }
 }
 
+fn moving_segments(elapsed: Duration) -> [(f32, f32); 2] {
+    // Follow the plain indeterminate indicator's two Material keyframe pairs.
+    // https://android.googlesource.com/platform/frameworks/support/+/3a4444a5b801bb899ca38bb982b83be53c169090/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/ProgressIndicator.kt
+    let phase = (elapsed.as_millis() % 1800) as f32;
+    let edge = |delay, duration, controls| animation_edge(phase, delay, duration, controls);
+    [
+        (edge(1267.0, 533.0, [0.1, 0.45]), edge(1000.0, 567.0, [0.0, 0.65])),
+        (edge(333.0, 850.0, [0.4, 1.0]), edge(0.0, 750.0, [0.2, 0.8])),
+    ]
+}
+
+fn animation_edge(phase: f32, delay: f32, duration: f32, x_controls: [f32; 2]) -> f32 {
+    let target = ((phase - delay) / duration).clamp(0.0, 1.0);
+    if target == 0.0 || target == 1.0 {
+        return target;
+    }
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..12 {
+        let t = (low + high) * 0.5;
+        let inverse = 1.0 - t;
+        let x = 3.0 * inverse * t * (inverse * x_controls[0] + t * x_controls[1]) + t * t * t;
+        if x < target {
+            low = t;
+        } else {
+            high = t;
+        }
+    }
+    let t = (low + high) * 0.5;
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn paint_indeterminate(
+    track: Rect,
+    tokens: ProgressBarTokens,
+    track_color: Color,
+    fill_color: Color,
+    segments: [(f32, f32); 2],
+    context: &mut PaintContext<'_>,
+) {
+    let width = track.size.width;
+    let paint_segment = |start, end, color, context: &mut PaintContext<'_>| {
+        if end > start {
+            Rectangle::new()
+                .color(RectangleColor::Custom(color))
+                .radius(tokens.radius)
+                .paint(Rect::new(track.origin.x + start, track.origin.y, end - start, track.size.height), context);
+        }
+    };
+    let mut track_start = 0.0_f32;
+    for (start, end) in segments {
+        if end > start {
+            let (start, end) = (start * width, end * width);
+            paint_segment(track_start, start - tokens.track_gap, track_color, context);
+            paint_segment(start, end, fill_color, context);
+            track_start = track_start.max(end + tokens.track_gap);
+        }
+    }
+    paint_segment(track_start, width, track_color, context);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,8 +270,68 @@ mod tests {
 
     #[test]
     fn extreme_and_invalid_progress_values_remain_bounded() {
-        assert_eq!(ProgressBar::new(0.0).range(-f32::MAX, f32::MAX).progress(), 0.5);
-        assert_eq!(ProgressBar::new(f32::NAN).progress(), 0.0);
-        assert_eq!(ProgressBar::new(2.0).progress(), 1.0);
+        let fraction = |bar: ProgressBar| bar.progress(bar.clamped_value().unwrap());
+        assert_eq!(fraction(ProgressBar::new(0.0).range(-f32::MAX, f32::MAX)), 0.5);
+        assert_eq!(fraction(ProgressBar::new(f32::NAN)), 0.0);
+        assert_eq!(fraction(ProgressBar::new(2.0)), 1.0);
+    }
+
+    #[test]
+    fn indeterminate_progress_paints_two_moving_segments_with_clear_track_gaps() {
+        let phase = |ms| moving_segments(Duration::from_millis(ms));
+        assert_eq!(phase(0), phase(1800));
+        assert_eq!(phase(100)[0], (0.0, 0.0));
+        assert!(phase(500)[1].0 < phase(500)[1].1);
+        let segments = phase(1100);
+        assert!(segments[0].0 < segments[0].1 && segments[0].1 < segments[1].0);
+        assert!(segments[1].0 < segments[1].1);
+        for ms in 0..1800 {
+            let [(a, b), (c, d)] = phase(ms);
+            assert!([a, b, c, d].into_iter().all(|edge| (0.0..=1.0).contains(&edge)));
+            assert!(a <= b && c <= d);
+            assert!(a == b || c == d || b <= c);
+        }
+
+        let theme = Theme::MATERIAL_LIGHT;
+        let mut display = DisplayList::new();
+        let mut text = TextMeasurer::new();
+        paint_indeterminate(
+            Rect::new(0.0, 0.0, 100.0, 4.0),
+            theme.progress_bar,
+            theme.progress_bar.track,
+            theme.progress_bar.fill,
+            [(0.2, 0.3), (0.7, 0.8)],
+            &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text),
+        );
+        let segments: Vec<_> = display.commands().iter().filter_map(|command| match command {
+            DrawCommand::FillRoundedRect { rect, .. } => Some((rect.origin.x.round(), rect.size.width.round())),
+            _ => None,
+        }).collect();
+        assert_eq!(segments, [(0.0, 16.0), (20.0, 10.0), (34.0, 32.0), (70.0, 10.0), (84.0, 16.0)]);
+    }
+
+    #[test]
+    fn reduced_motion_indeterminate_progress_has_no_numeric_accessibility_value() {
+        let mut theme = Theme::MATERIAL_DARK;
+        theme.motion = theme.motion.reduced();
+        let mut display = DisplayList::new();
+        let mut text = TextMeasurer::new();
+        let mut nodes = Vec::new();
+        let mut redraw = crate::view::RedrawSchedule::new();
+        let bounds = Rect::new(0.0, 0.0, 100.0, 20.0);
+        ProgressBar::indeterminate()
+            .accessibility_label("Checking for updates")
+            .paint(bounds, &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                .with_accessibility_nodes(&mut nodes)
+                .with_redraw_schedule(&mut redraw));
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].role, AccessibilityRole::ProgressIndicator);
+        assert_eq!(nodes[0].label.as_deref(), Some("Checking for updates"));
+        assert_eq!((nodes[0].numeric_value, nodes[0].numeric_minimum, nodes[0].numeric_maximum), (None, None, None));
+        assert!(redraw.deadline().is_none());
+        assert!(display.commands().iter().any(|command| matches!(command,
+            DrawCommand::FillRoundedRect { rect, color, .. }
+            if *color == theme.progress_bar.fill && (rect.origin.x - 35.0).abs() < 0.01
+                && (rect.size.width - 30.0).abs() < 0.01)));
     }
 }

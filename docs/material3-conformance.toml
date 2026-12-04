@@ -66,6 +66,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "indeterminate-linear-progress"
+title = "Linear progress with unknown completion has Material timing, isolated track gaps, and reduced-motion semantics"
+reference = "https://developer.android.com/develop/ui/compose/components/progress"
+cargo_tests = [
+    "components::progress_bar::tests::indeterminate_progress_paints_two_moving_segments_with_clear_track_gaps",
+    "components::progress_bar::tests::reduced_motion_indeterminate_progress_has_no_numeric_accessibility_value",
+]
+
+[[rule]]
 id = "small-filled-tonal-split-button"
 title = "Small filled and tonal split buttons use separate focus targets, connected shapes, and native menus"
 reference = "https://developer.android.com/develop/ui/compose/components/split-button"
@@ -92,7 +101,7 @@ checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-e
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for multi-select and overflow groups, split button sizes and remaining variants, toolbars, circular and indeterminate indicators, and navigation variants."
+missing = "Independent checks are still needed for multi-select and overflow groups, split button sizes and remaining variants, toolbars, circular and wavy indicators, and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"
