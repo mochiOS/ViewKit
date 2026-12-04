@@ -21,6 +21,16 @@ pub(super) const SMALL_RADIUS: f32 = 8.0;
 // StandardButtonGroupSmallTokens 41.1.19 uses Space150 and 15% expansion.
 pub(super) const STANDARD_BUTTON_GROUP: (f32, f32) = (12.0, 0.15);
 
+pub(super) fn docked_toolbar(theme: &Theme) -> super::design::DockedToolbarTokens {
+    // AndroidX DockedToolbarTokens 14_0_0. AppCore retains desktop-sized actions.
+    super::design::DockedToolbarTokens {
+        height: 64.0,
+        inset: 16.0,
+        spacing: 4.0,
+        surface: roles(theme.is_dark()).container,
+    }
+}
+
 pub(super) fn floating_toolbar(
     theme: &Theme,
     style: FloatingToolbarStyle,

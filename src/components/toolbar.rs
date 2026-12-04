@@ -1,6 +1,7 @@
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Rect, Size};
+use crate::theme::Theme;
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
 use super::{Rectangle, RectangleColor};
@@ -10,6 +11,7 @@ pub enum ToolbarPlacement {
     #[default]
     Top,
     Bottom,
+    Docked,
 }
 
 pub struct Toolbar<Content> {
@@ -32,10 +34,24 @@ impl<Content> Toolbar<Content> {
         }
     }
 
+    pub(crate) fn docked(content: Content) -> Self {
+        Self { placement: ToolbarPlacement::Docked, content }
+    }
+
     fn target_height(&self, context: &MeasureContext<'_>) -> f32 {
+        let theme = context.theme;
         match self.placement {
-            ToolbarPlacement::Top => context.theme.layout.top_bar_height,
-            ToolbarPlacement::Bottom => context.theme.layout.bottom_bar_height,
+            ToolbarPlacement::Top => theme.layout.top_bar_height,
+            ToolbarPlacement::Bottom => theme.layout.bottom_bar_height,
+            ToolbarPlacement::Docked => theme.design_system.docked_toolbar(theme).height,
+        }
+    }
+
+    fn padding(&self, theme: &Theme) -> (f32, f32) {
+        match self.placement {
+            ToolbarPlacement::Top => (theme.spacing.extra_large, theme.spacing.small),
+            ToolbarPlacement::Bottom => (theme.spacing.extra_large, theme.spacing.medium),
+            ToolbarPlacement::Docked => (theme.design_system.docked_toolbar(theme).inset, 0.0),
         }
     }
 
@@ -82,11 +98,7 @@ impl<Content: View> View for Toolbar<Content> {
                 size.height.max(self.target_height(context)),
             ));
         }
-        let horizontal = context.theme.spacing.extra_large;
-        let vertical = match self.placement {
-            ToolbarPlacement::Top => context.theme.spacing.small,
-            ToolbarPlacement::Bottom => context.theme.spacing.medium,
-        };
+        let (horizontal, vertical) = self.padding(context.theme);
         let child_constraints = Constraints::loose(Size::new(
             (constraints.maximum.width - horizontal * 2.0).max(0.0),
             (constraints.maximum.height - vertical * 2.0).max(0.0),
@@ -102,14 +114,16 @@ impl<Content: View> View for Toolbar<Content> {
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
         context.record_accessibility(AccessibilityNode::new(AccessibilityRole::Toolbar, bounds));
-        Rectangle::new()
-            .color(RectangleColor::SubtleSurface)
-            .paint(bounds, context);
-        let horizontal = context.theme.spacing.extra_large;
-        let vertical = match self.placement {
-            ToolbarPlacement::Top => context.theme.spacing.small,
-            ToolbarPlacement::Bottom => context.theme.spacing.medium,
+        let theme = context.theme;
+        let color = if self.placement == ToolbarPlacement::Docked {
+            RectangleColor::Custom(theme.design_system.docked_toolbar(theme).surface)
+        } else {
+            RectangleColor::SubtleSurface
         };
+        Rectangle::new()
+            .color(color)
+            .paint(bounds, context);
+        let (horizontal, vertical) = self.padding(theme);
         let content = self.content_bounds(
             bounds,
             horizontal,
@@ -129,11 +143,7 @@ impl<Content: View> View for Toolbar<Content> {
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
-        let horizontal = context.theme.spacing.extra_large;
-        let vertical = match self.placement {
-            ToolbarPlacement::Top => context.theme.spacing.small,
-            ToolbarPlacement::Bottom => context.theme.spacing.medium,
-        };
+        let (horizontal, vertical) = self.padding(context.theme());
         let content =
             self.content_bounds(bounds, horizontal, vertical, &mut context.measure_context());
         self.content.handle_event(content, event, context)
@@ -190,6 +200,49 @@ mod tests {
     }
 
     struct Recorder(Rc<Cell<Option<Rect>>>);
+
+    #[test]
+    fn material_docked_toolbar_keeps_navigation_available_when_actions_overflow() {
+        use crate::{
+            components::{ActionToolbar, ActionToolbarState, Button},
+            draw_command::DrawCommand,
+            geometry::Point,
+            platform::PointerButton,
+            theme::Color,
+        };
+        for (theme, surface) in [(Theme::MATERIAL_LIGHT, 0xeeeeee), (Theme::MATERIAL_DARK, 0x1f1f1f)] {
+            let toolbar = ActionToolbar::new(ActionToolbarState::new())
+                .leading(0, Button::new("Back"))
+                .trailing(1, Button::new("Export"))
+                .trailing(2, Button::new("Preferences"))
+                .docked();
+            let mut text = TextMeasurer::new();
+            let height = toolbar.measure(Constraints::loose(Size::new(400.0, 200.0)), &mut MeasureContext {
+                theme: &theme,
+                typography: &theme.typography,
+                text_measurer: &mut text,
+            }).height;
+            assert_eq!(height, 64.0);
+            let bounds = Rect::new(10.0, 20.0, 148.0, height);
+            let mut display = DisplayList::new();
+            let mut nodes = Vec::new();
+            toolbar.paint(bounds, &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                .with_accessibility_nodes(&mut nodes));
+            assert!(matches!(display.commands().first(), Some(DrawCommand::FillRect { rect, color })
+                if *rect == bounds && *color == Color::from_rgb_hex(surface)));
+            assert_eq!(nodes.iter().filter(|node| node.role == AccessibilityRole::Toolbar).count(), 1);
+            let back = nodes.iter().find(|node| node.label.as_deref() == Some("Back")).unwrap().bounds;
+            assert_eq!(back.origin.x - bounds.origin.x, 16.0);
+            assert_eq!(back.origin.y + back.size.height * 0.5, bounds.origin.y + height * 0.5);
+            let more = nodes.iter().find(|node| node.label.as_deref() == Some("More actions")).unwrap().bounds;
+            let position = Point::new(more.origin.x + more.size.width * 0.5, more.origin.y + more.size.height * 0.5);
+            let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+            toolbar.handle_event(bounds, &ViewEvent::PointerPressed { position, button: PointerButton::Primary }, &mut context);
+            toolbar.handle_event(bounds, &ViewEvent::PointerReleased { position, button: PointerButton::Primary }, &mut context);
+            let menu = context.take_context_menu_request().expect("Docked toolbar overflow");
+            assert_eq!(menu.items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), ["Export", "Preferences"]);
+        }
+    }
 
     impl View for Recorder {
         fn paint(&self, bounds: Rect, _context: &mut PaintContext<'_>) {

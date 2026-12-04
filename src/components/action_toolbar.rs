@@ -1,10 +1,11 @@
 //! Content-only toolbar layout shared by application chrome. The caller owns
 //! the existing background and toolbar height; geometry, overflow and input
 //! use the same measured action frames.
-use super::{Button, ButtonInteractionState, SymbolName, Text};
+use super::{Button, ButtonInteractionState, SymbolName, Text, Toolbar};
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::event::{ContextMenuItem, ContextMenuRequest, EventContext, EventResult, ViewEvent};
 use crate::geometry::{Point, Rect, Size};
+use crate::theme::Theme;
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -49,6 +50,7 @@ pub struct ActionToolbar<Id> {
     title: Option<String>,
     items: Vec<(Id, Button, bool)>,
     context_key: u64,
+    docked: bool,
 }
 struct Geometry {
     frames: Vec<Option<Rect>>,
@@ -62,7 +64,14 @@ impl<Id: Clone + Eq> ActionToolbar<Id> {
             title: None,
             items: Vec::new(),
             context_key: 0,
+            docked: false,
         }
+    }
+
+    /// Places these actions in a docked, full-width toolbar with native overflow.
+    pub fn docked(mut self) -> Toolbar<Self> {
+        self.docked = true;
+        Toolbar::docked(self)
     }
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
@@ -88,12 +97,20 @@ impl<Id: Clone + Eq> ActionToolbar<Id> {
             .toolbar()
             .accessibility_label("More actions")
     }
+    fn spacing(&self, theme: &Theme) -> (f32, f32) {
+        if self.docked {
+            let tokens = theme.design_system.docked_toolbar(theme);
+            (tokens.inset, tokens.spacing)
+        } else {
+            (theme.spacing.extra_large, theme.spacing.extra_small)
+        }
+    }
     fn geometry(&self, bounds: Rect, context: &mut MeasureContext<'_>) -> Geometry {
         let width = bounds.size.width.max(0.0);
         let height = bounds.size.height.max(0.0);
-        let inset = context.theme.spacing.extra_large.min(width / 2.0);
+        let (padding, gap) = self.spacing(context.theme);
+        let inset = padding.min(width / 2.0);
         let available = (width - inset * 2.0).max(0.0);
-        let gap = context.theme.spacing.extra_small;
         let group_gap = context.theme.spacing.medium;
         let control = context.theme.controls.height.min(height);
         let x = bounds.origin.x + inset;
@@ -261,13 +278,13 @@ impl<Id: Clone + Eq> View for ActionToolbar<Id> {
                 leading.push(width);
             }
         }
+        let (inset, gap) = self.spacing(context.theme);
         let sum = |values: &[f32]| {
-            values.iter().sum::<f32>()
-                + context.theme.spacing.extra_small * values.len().saturating_sub(1) as f32
+            values.iter().sum::<f32>() + gap * values.len().saturating_sub(1) as f32
         };
         let width = sum(&leading)
             + sum(&trailing)
-            + context.theme.spacing.extra_large * 2.0
+            + inset * 2.0
             + if !leading.is_empty() && !trailing.is_empty() {
                 context.theme.spacing.medium
             } else {
@@ -292,7 +309,9 @@ impl<Id: Clone + Eq> View for ActionToolbar<Id> {
                 text_measurer: &mut *context.text_measurer,
             },
         );
-        context.record_accessibility(AccessibilityNode::new(AccessibilityRole::Toolbar, bounds));
+        if !self.docked {
+            context.record_accessibility(AccessibilityNode::new(AccessibilityRole::Toolbar, bounds));
+        }
         if let (Some(title), Some(frame)) = (&self.title, geometry.title) {
             context
                 .display_list

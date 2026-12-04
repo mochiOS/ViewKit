@@ -10,6 +10,13 @@ pub(crate) struct FloatingToolbarTokens {
     pub shadow: ShadowStyle,
 }
 
+pub(crate) struct DockedToolbarTokens {
+    pub height: f32,
+    pub inset: f32,
+    pub spacing: f32,
+    pub surface: Color,
+}
+
 /// Selects the appearance of the entire ViewKit interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -20,6 +27,18 @@ pub enum DesignSystem {
 }
 
 impl DesignSystem {
+    pub(crate) fn docked_toolbar(self, theme: &Theme) -> DockedToolbarTokens {
+        match self {
+            Self::Material3Expressive => super::material3::docked_toolbar(theme),
+            Self::Omochi => DockedToolbarTokens {
+                height: theme.layout.bottom_bar_height,
+                inset: theme.spacing.extra_large,
+                spacing: theme.spacing.extra_small,
+                surface: theme.colors.surface_subtle,
+            },
+        }
+    }
+
     pub const fn config_value(self) -> &'static str {
         match self {
             Self::Material3Expressive => "material3-expressive",

@@ -186,10 +186,16 @@ reference = "https://developer.android.com/develop/ui/compose/components/floatin
 cargo_tests = ["components::floating_toolbar::tests::material_floating_toolbars_keep_surface_tokens_and_interaction_aligned"]
 
 [[rule]]
+id = "docked-toolbar"
+title = "Docked toolbars use a shared full-width surface, with navigation and accessible overflow at narrow widths"
+reference = "https://developer.android.com/develop/ui/compose/components/app-bars"
+cargo_tests = ["components::toolbar::tests::material_docked_toolbar_keeps_navigation_available_when_actions_overflow"]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for docked toolbars and navigation variants."
+missing = "Independent checks are still needed for navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"
