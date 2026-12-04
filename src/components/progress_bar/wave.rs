@@ -1,4 +1,3 @@
-use std::f32::consts::PI;
 use std::time::Duration;
 
 use crate::draw_command::DrawCommand;
@@ -143,29 +142,10 @@ impl Wave {
         }
 
         let steps = ((end - start) / 2.0).ceil().clamp(2.0, 512.0) as usize;
-        let at = |step| self.sample(start + (end - start) * step as f32 / steps as f32);
-        let offset = |point: Point, angle: f32| {
-            let (sin, cos) = angle.sin_cos();
-            Point::new(point.x + radius * cos, point.y + radius * sin)
-        };
-        let mut points = Vec::with_capacity(2 * steps + 21);
-        for step in 0..=steps {
-            let (point, tangent) = at(step);
-            points.push(offset(point, tangent - PI / 2.0));
-        }
-        let (last, tangent) = at(steps);
-        points.extend((1..=10).map(|step| {
-            offset(last, tangent - PI / 2.0 + PI * step as f32 / 10.0)
-        }));
-        for step in (0..steps).rev() {
-            let (point, tangent) = at(step);
-            points.push(offset(point, tangent + PI / 2.0));
-        }
-        let (first, tangent) = at(0);
-        points.extend((1..10).map(|step| {
-            offset(first, tangent + PI / 2.0 + PI * step as f32 / 10.0)
-        }));
-        context.display_list.push(DrawCommand::FillPolygon { points, color });
+        let samples: Vec<_> = (0..=steps)
+            .map(|step| self.sample(start + (end - start) * step as f32 / steps as f32))
+            .collect();
+        super::stroke::paint(&samples, radius, color, context);
     }
 }
 

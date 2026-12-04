@@ -42,14 +42,14 @@ pub(super) fn paint(
 }
 
 #[derive(Clone, Copy)]
-struct Ring {
-    center: Point,
-    diameter: f32,
-    stroke: f32,
+pub(super) struct Ring {
+    pub(super) center: Point,
+    pub(super) diameter: f32,
+    pub(super) stroke: f32,
 }
 
 impl Ring {
-    fn arc(self, start: f32, sweep: f32, color: Color, context: &mut PaintContext<'_>) {
+    pub(super) fn arc(self, start: f32, sweep: f32, color: Color, context: &mut PaintContext<'_>) {
         if self.stroke <= 0.0 || sweep <= 0.0 || color.alpha == 0 {
             return;
         }

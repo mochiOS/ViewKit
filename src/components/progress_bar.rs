@@ -9,7 +9,9 @@ use crate::view::{Constraints, MeasureContext, PaintContext, View};
 use super::{Rectangle, RectangleColor};
 
 mod circular;
+mod circular_wave;
 mod motion;
+mod stroke;
 mod wave;
 
 pub struct ProgressBar {
@@ -46,7 +48,7 @@ impl ProgressBar {
         self
     }
 
-    /// Requests a wave profile for the linear indicator when the theme supplies one.
+    /// Requests a wave profile when the theme supplies one for this shape.
     pub fn wavy(mut self) -> Self {
         self.wavy = true;
         self
@@ -85,7 +87,8 @@ impl ProgressBar {
 impl View for ProgressBar {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         let preferred = if self.circular {
-            let diameter = context.theme.progress_bar.circular.diameter;
+            let profile = context.theme.progress_bar.circular;
+            let diameter = profile.wave.filter(|_| self.wavy).map_or(profile.diameter, |wave| wave.diameter);
             Size::new(diameter, diameter)
         } else {
             Size::new(
@@ -125,12 +128,19 @@ impl View for ProgressBar {
 
         let progress = value.map(|value| self.progress(value));
         let wave = tokens.linear_wave.filter(|_| self.wavy && !self.circular);
+        let circular_wave = tokens.circular.wave.filter(|_| self.wavy && self.circular);
         let animate_wave = wave.is_some_and(|wave| {
             wave.cycle_ms > 0 && progress.is_some_and(|value| wave::is_wavy(wave, value))
+        }) || circular_wave.is_some_and(|wave| {
+            wave.cycle_ms > 0 && progress.is_some_and(|value| circular_wave::is_wavy(wave, value))
         });
         let elapsed = ((value.is_none() || animate_wave) && self.enabled
             && !context.theme.motion.fast.duration.is_zero())
             .then(|| animation_time(bounds, context));
+        if let Some(profile) = circular_wave {
+            circular_wave::paint(bounds, tokens.circular, profile, (track_color, fill_color), progress, elapsed, context);
+            return;
+        }
         if self.circular {
             circular::paint(bounds, tokens.circular, track_color, fill_color, progress, elapsed, context);
             return;
@@ -251,6 +261,35 @@ mod tests {
     use crate::draw_command::{DisplayList, DrawCommand};
     use crate::theme::Theme;
     use crate::typography::TextMeasurer;
+
+    #[test]
+    fn circular_wave_reports_unknown_progress_and_respects_reduced_motion() {
+        for reduced in [false, true] {
+            let mut theme = Theme::MATERIAL_LIGHT;
+            if reduced {
+                theme.motion = theme.motion.reduced();
+            }
+            let bar = ProgressBar::indeterminate().circular().wavy().accessibility_label("Updating");
+            let mut display = DisplayList::new();
+            let mut text = TextMeasurer::new();
+            let mut nodes = Vec::new();
+            let mut redraw = crate::view::RedrawSchedule::new();
+            let size = bar.measure(
+                Constraints::loose(Size::new(80.0, 80.0)),
+                &mut MeasureContext { theme: &theme, typography: &theme.typography, text_measurer: &mut text },
+            );
+            assert_eq!(size, Size::new(48.0, 48.0));
+            bar.paint(Rect::new(0.0, 0.0, size.width, size.height),
+                &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                    .with_accessibility_nodes(&mut nodes).with_redraw_schedule(&mut redraw));
+            assert_eq!(nodes.len(), 1);
+            assert_eq!(nodes[0].role, AccessibilityRole::ProgressIndicator);
+            assert_eq!(nodes[0].label.as_deref(), Some("Updating"));
+            assert_eq!(nodes[0].numeric_value, None);
+            assert_eq!(redraw.deadline().is_some(), !reduced);
+            assert_eq!(display.commands().len(), 2);
+        }
+    }
 
     #[test]
     fn linear_wave_honors_reduced_motion_with_determinate_semantics() {

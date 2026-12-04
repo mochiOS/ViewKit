@@ -97,6 +97,16 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "circular-wave-progress"
+title = "Wavy circular progress has a closed rounded-star profile, paced motion and unknown-progress semantics"
+reference = "https://developer.android.com/develop/ui/compose/components/progress"
+cargo_tests = [
+    "components::progress_bar::circular_wave::tests::rounded_star_repeats_each_wave_and_closes_without_a_seam",
+    "components::progress_bar::circular_wave::tests::circular_wave_renders_two_separate_native_strokes_at_multiple_phases",
+    "components::progress_bar::tests::circular_wave_reports_unknown_progress_and_respects_reduced_motion",
+]
+
+[[rule]]
 id = "small-filled-tonal-split-button"
 title = "Small filled and tonal split buttons use separate focus targets, connected shapes, and native menus"
 reference = "https://developer.android.com/develop/ui/compose/components/split-button"
@@ -123,7 +133,7 @@ checkpoints = ["sign-in", "desktop", "network-detail", "control-center", "back-e
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for multi-select and overflow groups, split button sizes and remaining variants, toolbars, circular wavy indicators, progress mode transitions, and navigation variants."
+missing = "Independent checks are still needed for multi-select and overflow groups, split button sizes and remaining variants, toolbars, progress mode transitions, and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"

@@ -710,12 +710,24 @@ pub struct CircularProgressMotion {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CircularProgressWave {
+    pub diameter: f32,
+    pub wavelength: f32,
+    pub inner_radius: f32,
+    pub corner_radii: [f32; 2],
+    pub tip_smoothing: f32,
+    pub cycle_ms: u32,
+    pub progress_range: [f32; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CircularProgressTokens {
     pub diameter: f32,
     pub stroke_width: f32,
     pub track_gap: f32,
     pub show_indeterminate_track: bool,
     pub motion: CircularProgressMotion,
+    pub wave: Option<CircularProgressWave>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -772,6 +784,7 @@ impl ProgressBarTokens {
                 stroke_width: 3.0,
                 track_gap: 0.0,
                 show_indeterminate_track: true,
+                wave: None,
                 motion: CircularProgressMotion {
                     cycle_ms: 1100,
                     rotation_degrees: 360.0,

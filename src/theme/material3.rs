@@ -279,6 +279,15 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
         stroke_width: 4.0,
         track_gap: 4.0,
         show_indeterminate_track: false,
+        wave: Some(super::CircularProgressWave {
+            diameter: 48.0,
+            wavelength: 15.0,
+            inner_radius: 0.75,
+            corner_radii: [0.35, 0.5],
+            tip_smoothing: 0.4,
+            cycle_ms: 1000,
+            progress_range: [0.1, 0.95],
+        }),
         motion: super::CircularProgressMotion {
             cycle_ms: 6000,
             rotation_degrees: 1080.0,

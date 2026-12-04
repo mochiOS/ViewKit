@@ -25,7 +25,7 @@ pub use button_design::ButtonDesign;
 pub use color::{Color, ColorTokens};
 pub use control::{
     AvatarTokens, BadgeTokens, ButtonPalette, ButtonTokens, CardTokens, CircularProgressMotion,
-    CircularProgressTokens,
+    CircularProgressTokens, CircularProgressWave,
     ConnectedSelectionTokens, ControlAppearance,
     ControlVisualState, DialogTokens, LinearProgressMotion, LinearProgressWave, ListTokens, MenuTokens,
     MessageBubbleTokens, PickerTokens, PopoverTokens, ProgressBarTokens, ProgressKeyframe,
