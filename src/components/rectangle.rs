@@ -280,7 +280,12 @@ pub(super) fn shadow_layers(shadow: Shadow) -> Vec<(f32, Color)> {
     result
 }
 
-fn expanded_shadow_rect(bounds: Rect, offset_x: f32, offset_y: f32, expansion: f32) -> Rect {
+pub(super) fn expanded_shadow_rect(
+    bounds: Rect,
+    offset_x: f32,
+    offset_y: f32,
+    expansion: f32,
+) -> Rect {
     Rect::new(
         bounds.origin.x + offset_x - expansion,
         bounds.origin.y + offset_y - expansion,

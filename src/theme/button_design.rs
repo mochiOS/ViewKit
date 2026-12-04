@@ -1,8 +1,9 @@
 use super::{
-    ButtonTokens, Color, ControlAppearance, ControlVisualState, CornerRadius, Motion, Theme,
+    ButtonTokens, Color, ControlAppearance, ControlVisualState, CornerRadius, Motion, ShadowSet,
+    Theme,
 };
 use crate::{
-    components::{ButtonSize, SplitButtonSize},
+    components::{ButtonSize, SplitButtonSize, SplitButtonStyle},
     typography::TextStyle,
 };
 
@@ -25,6 +26,7 @@ pub(crate) struct SplitButtonTokens {
     pub outer_radius: CornerRadius,
     pub inner_radius: f32,
     pub active_inner_radius: f32,
+    pub outline_width: f32,
     pub label: Option<SplitButtonLabel>,
 }
 
@@ -72,10 +74,62 @@ impl ButtonDesign {
                 outer_radius: theme.button.radius,
                 inner_radius: theme.radius.small,
                 active_inner_radius: theme.radius.medium,
+                outline_width: theme.button.stroke_width,
                 label: None,
             },
             Self::Material3Expressive => super::material3::split_button(theme, size),
         }
+    }
+
+    pub(crate) fn split_appearance(
+        self,
+        theme: &Theme,
+        style: SplitButtonStyle,
+        state: ControlVisualState,
+    ) -> ControlAppearance {
+        if self == Self::Material3Expressive {
+            return super::material3::split_appearance(theme, style, state);
+        }
+        if state == ControlVisualState::Disabled {
+            return ControlAppearance {
+                background: if matches!(style, SplitButtonStyle::Outlined) {
+                    Color::TRANSPARENT
+                } else {
+                    theme.colors.text_primary.with_alpha(31)
+                },
+                border: Color::TRANSPARENT,
+                foreground: theme.colors.text_primary,
+            };
+        }
+        match style {
+            SplitButtonStyle::Filled => ControlAppearance {
+                border: Color::TRANSPARENT,
+                ..theme.button.primary.resolve(state)
+            },
+            SplitButtonStyle::Tonal | SplitButtonStyle::Elevated => ControlAppearance {
+                border: Color::TRANSPARENT,
+                ..theme.button.standard.resolve(state)
+            },
+            SplitButtonStyle::Outlined => ControlAppearance {
+                border: theme.colors.border,
+                ..theme.button.ghost.resolve(state)
+            },
+        }
+    }
+
+    pub(crate) fn split_elevation(
+        self,
+        theme: &Theme,
+        style: SplitButtonStyle,
+        state: ControlVisualState,
+    ) -> Option<ShadowSet> {
+        if !matches!(style, SplitButtonStyle::Elevated) || state == ControlVisualState::Disabled {
+            return None;
+        }
+        Some(match self {
+            Self::Omochi => theme.shadows.card,
+            Self::Material3Expressive => super::material3::split_elevation(theme, state),
+        })
     }
 
     pub(crate) fn compact_padding(self, theme: &Theme) -> f32 {

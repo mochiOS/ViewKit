@@ -165,10 +165,19 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "outlined-and-elevated-split-buttons"
+title = "Outlined and elevated split buttons use semantic borders, surfaces, and elevation in both appearances"
+reference = "https://developer.android.com/reference/kotlin/androidx/compose/material3/SplitButtonLayout.composable"
+cargo_tests = [
+    "components::split_button::tests::material_outlined_split_button_keeps_a_clear_face_and_a_one_unit_outline",
+    "components::split_button::tests::material_elevated_split_button_shadows_respect_each_face_and_disabled_state",
+]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
-missing = "Independent checks are still needed for remaining split button variants, toolbars, progress mode transitions, and navigation variants."
+missing = "Independent checks are still needed for toolbars, progress mode transitions, and navigation variants."
 
 [[rule]]
 id = "standard-app-coverage"

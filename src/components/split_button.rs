@@ -20,6 +20,8 @@ pub enum SplitButtonStyle {
     #[default]
     Filled,
     Tonal,
+    Outlined,
+    Elevated,
 }
 
 /// The design provider determines the dimensions and text treatment for each size.
@@ -45,6 +47,13 @@ pub struct SplitButton {
     face_motion: [ButtonFeedback; 2],
     action: Option<Rc<RefCell<Box<dyn FnMut()>>>>,
     menu: MenuButton,
+}
+
+struct SplitFace {
+    bounds: Rect,
+    radii: [f32; 4],
+    state: ControlVisualState,
+    focus_visible: bool,
 }
 
 impl SplitButton {
@@ -92,24 +101,24 @@ impl SplitButton {
         self
     }
 
-    fn face_style(&self) -> ButtonStyle {
-        match self.style {
-            SplitButtonStyle::Filled => ButtonStyle::Primary,
-            SplitButtonStyle::Tonal => ButtonStyle::Standard,
-        }
-    }
-
     fn label_style(&self, theme: &Theme, enabled: bool) -> ButtonStyle {
         ButtonStyle::Custom {
             background: Color::TRANSPARENT,
             hovered_background: Color::TRANSPARENT,
             border: Color::TRANSPARENT,
             hovered_border: Color::TRANSPARENT,
-            foreground: if enabled {
-                self.face_style().foreground_color(theme)
-            } else {
-                theme.colors.text_primary
-            },
+            foreground: theme
+                .button_design
+                .split_appearance(
+                    theme,
+                    self.style,
+                    if enabled {
+                        ControlVisualState::Rest
+                    } else {
+                        ControlVisualState::Disabled
+                    },
+                )
+                .foreground,
         }
     }
 
@@ -120,17 +129,21 @@ impl SplitButton {
             Some(label) => Button::with_interaction(self.interaction.clone())
                 .accessibility_label(self.label.clone())
                 .content_padding(false)
-                .content(Padding::only(0.0, label.end_padding, 0.0, label.start_padding).content(
-                    Text::label(self.label.clone())
-                        .font_size(label.style.size)
-                        .line_height(label.style.line_height)
-                        .weight(label.style.weight.0)
-                        .alignment(TextAlignment::Center)
-                        .single_line(true)
-                        .accessibility_hidden(true),
-                )),
-            None => Button::with_interaction_and_label(self.interaction.clone(), self.label.clone())
-                .size(self.size.omochi_size()),
+                .content(
+                    Padding::only(0.0, label.end_padding, 0.0, label.start_padding).content(
+                        Text::label(self.label.clone())
+                            .font_size(label.style.size)
+                            .line_height(label.style.line_height)
+                            .weight(label.style.weight.0)
+                            .alignment(TextAlignment::Center)
+                            .single_line(true)
+                            .accessibility_hidden(true),
+                    ),
+                ),
+            None => {
+                Button::with_interaction_and_label(self.interaction.clone(), self.label.clone())
+                    .size(self.size.omochi_size())
+            }
         };
         button
             .style(self.label_style(theme, self.enabled))
@@ -178,16 +191,16 @@ impl SplitButton {
         ]
     }
 
-    fn paint_face(
+    fn face(
         &self,
         bounds: Rect,
         trailing: bool,
         enabled: bool,
         interaction: &ButtonInteractionState,
         context: &mut PaintContext<'_>,
-    ) {
+    ) -> Option<SplitFace> {
         if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
-            return;
+            return None;
         }
         let theme = context.theme;
         let tokens = theme.button_design.split(theme, self.size);
@@ -205,29 +218,79 @@ impl SplitButton {
         let state = interaction.visual_state();
         let (radii, next) = self.corner_radii(bounds, trailing, state, theme, Instant::now());
         if let Some(next) = next {
-            context.request_redraw_in_at(bounds, next);
+            let dirty_bounds = if matches!(self.style, SplitButtonStyle::Elevated) {
+                bounds.expanded(8.0)
+            } else {
+                bounds
+            };
+            context.request_redraw_in_at(dirty_bounds, next);
         }
-        let color = if enabled {
-            self.face_style().resolve(theme, state).background
-        } else {
-            theme.colors.text_primary.with_alpha(31)
+        Some(SplitFace {
+            bounds,
+            radii,
+            state,
+            focus_visible: enabled && interaction.is_focus_visible(),
+        })
+    }
+
+    fn paint_elevation(&self, face: &SplitFace, context: &mut PaintContext<'_>) {
+        use super::rectangle::{expanded_shadow_rect, shadow_layers};
+
+        let theme = context.theme;
+        let Some(shadow) = theme
+            .button_design
+            .split_elevation(theme, self.style, face.state)
+        else {
+            return;
         };
+        for shadow in shadow.layers.into_iter().rev().flatten() {
+            for (expansion, color) in shadow_layers(shadow) {
+                let rect =
+                    expanded_shadow_rect(face.bounds, shadow.offset_x, shadow.offset_y, expansion);
+                let radii = face.radii.map(|radius| radius + expansion);
+                context
+                    .display_list
+                    .push(DrawCommand::FillRoundedCornersRect { rect, radii, color });
+            }
+        }
+    }
+
+    fn paint_face(&self, face: &SplitFace, context: &mut PaintContext<'_>) {
+        let SplitFace {
+            bounds,
+            radii,
+            state,
+            focus_visible,
+        } = *face;
+        let theme = context.theme;
+        let colors = theme
+            .button_design
+            .split_appearance(theme, self.style, state);
         context
             .display_list
             .push(DrawCommand::FillRoundedCornersRect {
                 rect: bounds,
                 radii,
-                color,
+                color: colors.background,
             });
-        if enabled && interaction.is_focus_visible() {
-            let tokens = theme.button_design.tokens(theme);
+        if colors.border.alpha != 0 {
             context
                 .display_list
                 .push(DrawCommand::StrokeInsideRoundedCornersRect {
                     rect: bounds,
                     radii,
-                    color: self.face_style().foreground_color(theme),
-                    width: tokens.focus_ring_width,
+                    color: colors.border,
+                    width: theme.button_design.split(theme, self.size).outline_width,
+                });
+        }
+        if focus_visible {
+            context
+                .display_list
+                .push(DrawCommand::StrokeInsideRoundedCornersRect {
+                    rect: bounds,
+                    radii,
+                    color: colors.foreground,
+                    width: theme.button_design.tokens(theme).focus_ring_width,
                 });
         }
     }
@@ -242,12 +305,16 @@ impl SplitButton {
     ) -> ([f32; 4], Option<Instant>) {
         let tokens = theme.button_design.split(theme, self.size);
         let limit = bounds.size.height.min(bounds.size.width) * 0.5;
-        let outer = tokens
-            .outer_radius
-            .resolve(&theme.radius, bounds.size.width, bounds.size.height);
+        let outer =
+            tokens
+                .outer_radius
+                .resolve(&theme.radius, bounds.size.width, bounds.size.height);
         let target = if trailing && self.menu.is_open() {
             outer
-        } else if matches!(state, ControlVisualState::Hovered | ControlVisualState::Pressed) {
+        } else if matches!(
+            state,
+            ControlVisualState::Hovered | ControlVisualState::Pressed
+        ) {
             tokens.active_inner_radius
         } else {
             tokens.inner_radius
@@ -282,7 +349,10 @@ impl View for SplitButton {
         );
         constraints.constrain(Size::new(
             label.width.max(tokens.leading_minimum) + menu_extent,
-            label.height.max(tokens.height).max(tokens.minimum_target_height),
+            label
+                .height
+                .max(tokens.height)
+                .max(tokens.minimum_target_height),
         ))
     }
 
@@ -291,14 +361,22 @@ impl View for SplitButton {
         let mut group = AccessibilityNode::new(AccessibilityRole::Group, bounds);
         group.enabled = self.enabled;
         context.record_accessibility(group);
-        self.paint_face(leading, false, self.enabled, &self.interaction, context);
-        self.paint_face(
-            trailing,
-            true,
-            self.menu_enabled(),
-            &self.menu.split_interaction(),
-            context,
-        );
+        let faces = [
+            self.face(leading, false, self.enabled, &self.interaction, context),
+            self.face(
+                trailing,
+                true,
+                self.menu_enabled(),
+                &self.menu.split_interaction(),
+                context,
+            ),
+        ];
+        for face in faces.iter().flatten() {
+            self.paint_elevation(face, context);
+        }
+        for face in faces.iter().flatten() {
+            self.paint_face(face, context);
+        }
         self.primary(context.theme).paint(leading, context);
         self.trigger(context.theme).paint(trailing, context);
     }
@@ -363,10 +441,10 @@ mod tests {
                     &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
                         .with_accessibility_nodes(&mut nodes),
                 );
-                let color = split
-                    .face_style()
-                    .resolve(&theme, ControlVisualState::Rest)
-                    .background;
+                let color = match style {
+                    SplitButtonStyle::Filled => theme.colors.accent,
+                    _ => theme.button.standard.rest.background,
+                };
                 assert_eq!(trailing.origin.x - leading.size.width, 2.0);
                 assert_eq!(trailing.size.width, 48.0);
                 assert_eq!(
@@ -382,6 +460,97 @@ mod tests {
                 assert_ne!(nodes[1].identity, nodes[2].identity);
                 assert!(nodes[1].focusable && nodes[2].focusable);
             }
+        }
+    }
+
+    #[test]
+    fn material_outlined_split_button_keeps_a_clear_face_and_a_one_unit_outline() {
+        let bounds = Rect::new(0.0, 0.0, 144.0, 40.0);
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            for enabled in [true, false] {
+                let split = SplitButton::new("Build", "Build options")
+                    .style(SplitButtonStyle::Outlined)
+                    .option("Clean build", || {})
+                    .enabled(enabled);
+                let mut list = DisplayList::new();
+                let mut text = TextMeasurer::new();
+                split.paint(
+                    bounds,
+                    &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text),
+                );
+                let faces = faces(&list);
+                assert_eq!(faces.len(), 2);
+                assert!(faces.iter().all(|(_, _, color)| color.alpha == 0));
+                let outlines = list
+                    .commands()
+                    .iter()
+                    .filter_map(|command| match command {
+                        DrawCommand::StrokeInsideRoundedCornersRect {
+                            rect,
+                            radii,
+                            color,
+                            width,
+                        } => Some((*rect, *radii, *color, *width)),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                let outline = theme
+                    .colors
+                    .border
+                    .with_alpha(if enabled { 255 } else { 26 });
+                assert_eq!(
+                    outlines,
+                    faces
+                        .iter()
+                        .map(|(rect, radii, _)| (*rect, *radii, outline, 1.0))
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn material_elevated_split_button_shadows_respect_each_face_and_disabled_state() {
+        let bounds = Rect::new(0.0, 0.0, 144.0, 40.0);
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let split = SplitButton::new("Build", "Build options")
+                .style(SplitButtonStyle::Elevated)
+                .option("Clean build", || {});
+            let mut text = TextMeasurer::new();
+            let mut list = DisplayList::new();
+            split.paint(
+                bounds,
+                &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text),
+            );
+            let fills = faces(&list);
+            let [leading, trailing] = split.bounds(bounds, &theme);
+            let (shadows, visible_faces) = fills.split_at(fills.len() - 2);
+            assert!(!shadows.is_empty());
+            assert!(shadows.iter().all(|(_, _, color)| color.alpha < 255));
+            assert_eq!(
+                visible_faces,
+                [
+                    (leading, [20.0, 4.0, 4.0, 20.0], theme.colors.surface_subtle),
+                    (
+                        trailing,
+                        [4.0, 20.0, 20.0, 4.0],
+                        theme.colors.surface_subtle
+                    ),
+                ]
+            );
+            let off = split.enabled(false);
+            let mut disabled_list = DisplayList::new();
+            off.paint(
+                bounds,
+                &mut PaintContext::new(&mut disabled_list, &theme, &theme.typography, &mut text),
+            );
+            let disabled = faces(&disabled_list);
+            assert_eq!(disabled.len(), 2);
+            assert!(
+                disabled
+                    .iter()
+                    .all(|(_, _, color)| *color == theme.colors.text_primary.with_alpha(26))
+            );
         }
     }
 
@@ -441,7 +610,8 @@ mod tests {
         let rect = Rect::new(0.0, 0.0, 96.0, 40.0);
         let now = Instant::now();
         let (rest, _) = split.corner_radii(rect, false, ControlVisualState::Rest, &theme, now);
-        let (first, next) = split.corner_radii(rect, false, ControlVisualState::Pressed, &theme, now);
+        let (first, next) =
+            split.corner_radii(rect, false, ControlVisualState::Pressed, &theme, now);
         let (last, pending) = split.corner_radii(
             rect,
             false,

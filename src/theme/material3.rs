@@ -8,11 +8,12 @@
 //! Sizes below are logical desktop units. Touch controls use a larger target.
 
 use super::{
-    BrowserTokens, ButtonDesign, Color, ColorTokens, ControlMetrics, CornerRadius, DesignSystem, Motion,
-    MotionTokens, RadiusTokens, ShellTokens, ShadowStyle, Theme,
+    BrowserTokens, ButtonDesign, Color, ColorTokens, ControlAppearance, ControlMetrics,
+    ControlVisualState, CornerRadius, DesignSystem, Motion, MotionTokens, RadiusTokens, Shadow,
+    ShadowSet, ShadowStyle, ShellTokens, Theme,
 };
 use crate::{
-    components::{SplitButtonSize, SymbolSet},
+    components::{SplitButtonSize, SplitButtonStyle, SymbolSet},
     typography::{FontFamily, FontWeight, TextStyle, Typography},
 };
 
@@ -50,11 +51,61 @@ pub(super) fn split_button(
         outer_radius: CornerRadius::Full,
         inner_radius,
         active_inner_radius,
+        outline_width: 1.0,
         label: Some(SplitButtonLabel {
             start_padding: padding.0,
             end_padding: padding.1,
             style: label_style,
         }),
+    }
+}
+
+pub(super) fn split_appearance(
+    theme: &Theme,
+    style: SplitButtonStyle,
+    state: ControlVisualState,
+) -> ControlAppearance {
+    let colors = theme.colors;
+    if state == ControlVisualState::Disabled {
+        return match style {
+            SplitButtonStyle::Outlined => ControlAppearance {
+                border: colors.border.with_alpha(26),
+                ..appearance(Color::TRANSPARENT, colors.text_secondary)
+            },
+            SplitButtonStyle::Elevated => {
+                appearance(colors.text_primary.with_alpha(26), colors.text_secondary)
+            }
+            _ => appearance(colors.text_primary.with_alpha(31), colors.text_primary),
+        };
+    }
+    let opacity = match state {
+        ControlVisualState::Hovered => 20,
+        ControlVisualState::Pressed | ControlVisualState::Focused => 26,
+        _ => 0,
+    };
+    match style {
+        SplitButtonStyle::Filled => buttons(theme).primary.resolve(state),
+        SplitButtonStyle::Tonal => buttons(theme).standard.resolve(state),
+        SplitButtonStyle::Outlined => ControlAppearance {
+            border: colors.border,
+            ..appearance(colors.text_secondary.with_alpha(opacity), colors.text_secondary)
+        },
+        SplitButtonStyle::Elevated => appearance(
+            colors.accent.with_alpha(opacity).over(colors.surface_subtle),
+            colors.accent,
+        ),
+    }
+}
+
+pub(super) fn split_elevation(theme: &Theme, state: ControlVisualState) -> ShadowSet {
+    // AndroidX ElevatedButtonTokens uses level 1 at rest/press and level 2 on hover.
+    if state == ControlVisualState::Hovered {
+        ShadowSet::double(
+            Shadow::new(Color::BLACK.with_alpha(28), 0.0, 1.0, 3.0, 0.0),
+            Shadow::new(Color::BLACK.with_alpha(16), 0.0, 3.0, 5.0, 0.0),
+        )
+    } else {
+        theme.shadows.card
     }
 }
 
