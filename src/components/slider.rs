@@ -120,6 +120,7 @@ pub struct Slider {
     step: Option<f32>,
 
     label: Option<String>,
+    accessibility_label: Option<String>,
     enabled: bool,
 
     interaction: SliderInteractionState,
@@ -140,6 +141,7 @@ impl Slider {
             step: None,
 
             label: None,
+            accessibility_label: None,
             enabled: true,
 
             interaction,
@@ -186,6 +188,12 @@ impl Slider {
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
 
+        self
+    }
+
+    /// Supplies a name when the slider's visible label is provided by its parent.
+    pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -409,7 +417,7 @@ impl View for Slider {
         }
 
         let mut accessibility = AccessibilityNode::new(AccessibilityRole::Slider, bounds);
-        accessibility.label = self.label.clone();
+        accessibility.label = self.accessibility_label.clone().or_else(|| self.label.clone());
         accessibility.numeric_value = Some(self.current_value());
         accessibility.numeric_minimum = Some(self.minimum);
         accessibility.numeric_maximum = Some(self.maximum);

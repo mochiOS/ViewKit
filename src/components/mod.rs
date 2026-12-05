@@ -11,6 +11,7 @@ mod checkbox;
 mod command_target;
 mod content_area;
 mod context_menu;
+mod data_table;
 #[cfg(test)]
 mod control_contract_tests;
 mod dialog;
@@ -99,6 +100,7 @@ pub use checkbox::Checkbox;
 pub use command_target::CommandTarget;
 pub use content_area::ContentArea;
 pub use context_menu::ContextMenu;
+pub use data_table::{DataTable, DataTableColumn, DataTableColumns};
 pub use ellipse::{Ellipse, EllipseColor};
 pub use file_drop_target::{FileDropInteractionState, FileDropTarget};
 pub use help::{Help, HelpHost, HelpState};

@@ -17,6 +17,8 @@ use std::cell::Cell;
 pub struct Theme {
     pub design_system: DesignSystem,
     dark: bool,
+    /// Use larger, more distinct system window controls.
+    pub prominent_window_controls: bool,
     pub symbols: SymbolSet,
     pub button_design: ButtonDesign,
     pub colors: ColorTokens,
@@ -56,6 +58,7 @@ pub struct Theme {
 impl Theme {
     pub const LIGHT: Self = Self {
         design_system: DesignSystem::Omochi,
+        prominent_window_controls: false,
         dark: false,
         symbols: SymbolSet::VkSymbols,
         button_design: ButtonDesign::Omochi,
@@ -104,6 +107,7 @@ impl Theme {
     };
     pub const DARK: Self = Self {
         design_system: DesignSystem::Omochi,
+        prominent_window_controls: false,
         dark: true,
         symbols: SymbolSet::VkSymbols,
         button_design: ButtonDesign::Omochi,

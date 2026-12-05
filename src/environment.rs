@@ -112,7 +112,7 @@ pub struct InteractionMetrics {
     pub grid_cell: Size,
 }
 impl InteractionMetrics {
-    /// テーマの既存値を基準に、タッチ時だけ最小操作寸法を確保します。
+    /// テーマと入力方式から、操作部品を収める寸法を求めます。
     pub fn new(theme: &Theme, input: InputMode) -> Self {
         let touch = input == InputMode::Touch;
         let control_size = if touch {
@@ -124,14 +124,10 @@ impl InteractionMetrics {
         Self {
             control_size,
             control_height: height,
-            toolbar_height: if touch {
-                theme
-                    .layout
-                    .top_bar_height
-                    .max(height + theme.spacing.small * 2.0)
-            } else {
-                theme.layout.top_bar_height
-            },
+            toolbar_height: theme
+                .layout
+                .top_bar_height
+                .max(height + theme.spacing.small * 2.0),
             row_height: if touch {
                 height + theme.spacing.extra_small
             } else {
@@ -159,6 +155,18 @@ impl InteractionMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toolbar_reserves_space_for_controls_and_their_insets() {
+        for theme in [Theme::LIGHT, Theme::DARK, Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            for input in [InputMode::Pointer, InputMode::Touch] {
+                let metrics = InteractionMetrics::new(&theme, input);
+                assert!(metrics.toolbar_height >= theme.layout.top_bar_height);
+                assert!(metrics.toolbar_height - theme.spacing.small * 2.0 >= metrics.control_height);
+            }
+        }
+    }
+
     #[test]
     fn docked_keyboard_overlaps_safe_area_instead_of_adding_it() {
         let environment = WindowEnvironment {

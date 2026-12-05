@@ -121,6 +121,7 @@ impl Default for SwitchInteractionState {
 pub struct Switch {
     checked: Binding<bool>,
     label: Option<String>,
+    accessibility_label: Option<String>,
     enabled: bool,
     interaction_state: SwitchInteractionState,
 }
@@ -137,6 +138,7 @@ impl Switch {
         Self {
             checked,
             label: None,
+            accessibility_label: None,
             enabled: true,
             interaction_state,
         }
@@ -144,6 +146,12 @@ impl Switch {
 
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Supplies a name when the switch's visible label is provided by its parent.
+    pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -210,7 +218,9 @@ impl Switch {
             .content(Padding::all(theme.switch.content_padding).content(content))
             .accessibility_role(AccessibilityRole::Switch)
             .accessibility_checked(self.checked.get())
-            .accessibility_label_option(self.label.clone())
+            .accessibility_label_option(
+                self.accessibility_label.clone().or_else(|| self.label.clone()),
+            )
     }
 
     fn handle_switch_event(
@@ -668,6 +678,9 @@ impl SwitchMark {
         if let Some(target) = completed_target {
             self.checked_binding.set_without_notification(target);
             self.checked_binding.commit();
+            // The animation finishes while painting. Render once more so the
+            // app can rebuild with the committed value even without new input.
+            return (bool_position(target), Some(now));
         }
 
         if let Some(result) = animation_result {
@@ -817,9 +830,12 @@ fn drag_progress_from_pointer(
 #[cfg(test)]
 mod tests {
     use super::{Switch, SwitchInteractionState, SwitchMetrics};
-    use crate::geometry::Point;
-    use crate::state::State;
+    use crate::draw_command::DisplayList;
+    use crate::geometry::{Point, Rect};
+    use crate::state::{State, take_state_changed};
     use crate::theme::Theme;
+    use crate::typography::TextMeasurer;
+    use crate::view::{PaintContext, RedrawSchedule, View};
 
     #[test]
     fn default_thumb_is_slightly_wider_than_tall() {
@@ -852,5 +868,29 @@ mod tests {
 
         assert!(!interaction.thumb_shape.is_active());
         assert!(interaction.thumb_shape.is_animating());
+    }
+
+    #[test]
+    fn completing_a_toggle_redraws_the_app_with_the_committed_value() {
+        let checked = State::new(false);
+        let switch = Switch::new(checked.binding());
+        let mut theme = Theme::MATERIAL_LIGHT;
+        theme.motion = theme.motion.reduced();
+        let mut list = DisplayList::new();
+        let mut text = TextMeasurer::new();
+        let mut redraw = RedrawSchedule::default();
+        let _ = take_state_changed();
+
+        switch.start_toggle();
+        assert!(!take_state_changed());
+        switch.paint(
+            Rect::new(0.0, 0.0, 60.0, 40.0),
+            &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+                .with_redraw_schedule(&mut redraw),
+        );
+
+        assert!(checked.get());
+        assert!(take_state_changed());
+        assert!(redraw.deadline().is_some());
     }
 }

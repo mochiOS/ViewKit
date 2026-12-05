@@ -127,6 +127,10 @@ impl PlatformWindow for MochiOsWindow {
     ) -> Result<crate::decoration::DecorationLayout, crate::decoration::DecorationError> {
         use crate::decoration::*;
         let scale = self.viewport.get().scale_factor as f32;
+        let controls_scale = control_scale(
+            scale,
+            crate::theme::Theme::current().prominent_window_controls,
+        );
         let mut request = [0u8; 32];
         let mut reply = [0u8; 16];
         request[..4].copy_from_slice(&14u32.to_le_bytes());
@@ -141,7 +145,7 @@ impl PlatformWindow for MochiOsWindow {
             | u32::from(c.alpha);
         request[20..24].copy_from_slice(&packed.to_le_bytes());
         request[24..28]
-            .copy_from_slice(&((scale * metrics::SCALE_UNIT as f32).round() as u32).to_le_bytes());
+            .copy_from_slice(&((controls_scale * metrics::SCALE_UNIT as f32).round() as u32).to_le_bytes());
         request[28..32].copy_from_slice(
             &(u32::from(config.separator) | (u32::from(config.resizable) << 1)).to_le_bytes(),
         );

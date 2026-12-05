@@ -25,6 +25,8 @@ pub enum AccessibilityRole {
     StaticText,
     Status,
     Separator,
+    Table,
+    TableColumnHeader,
     Toolbar,
     Tooltip,
 }

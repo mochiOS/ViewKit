@@ -4,6 +4,32 @@ use crate::{geometry::Rect, theme::Color};
 /// Shared logical dimensions and physical-pixel conversion for window chrome.
 pub use mochios_viewkit_gpu_protocol::window_decoration as metrics;
 
+#[cfg(any(target_os = "mochios", test))]
+pub(crate) fn control_scale(interface_scale: f32, prominent: bool) -> f32 {
+    const LARGE_CONTROL_SIZE: f32 = 45.0;
+    if prominent {
+        interface_scale.max(LARGE_CONTROL_SIZE / metrics::CONTROL_SIZE as f32)
+    } else {
+        interface_scale
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accessible_controls_have_at_least_a_44_pixel_target() {
+        for interface_scale in [0.75, 1.0, 1.25, 1.5, 2.0] {
+            assert_eq!(control_scale(interface_scale, false), interface_scale);
+            let scale = control_scale(interface_scale, true);
+            let protocol_scale = (scale * metrics::SCALE_UNIT as f32).round() as u32;
+            assert!(metrics::physical_pixels(metrics::CONTROL_SIZE, protocol_scale) >= 44);
+            assert!(scale >= interface_scale);
+        }
+    }
+}
+
 /// Selects system chrome or a ViewKit title bar with system-owned controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(target_os = "linux", derive(serde::Serialize, serde::Deserialize))]

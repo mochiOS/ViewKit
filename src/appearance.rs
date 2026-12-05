@@ -17,6 +17,7 @@ pub(crate) struct AppearanceSettings {
     button_design: Option<ButtonDesign>,
     symbols: Option<SymbolSet>,
     reduced_motion: bool,
+    prominent_window_controls: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -31,6 +32,7 @@ impl Default for AppearanceSettings {
             button_design: None,
             symbols: None,
             reduced_motion: false,
+            prominent_window_controls: false,
         }
     }
 }
@@ -80,6 +82,9 @@ impl AppearanceSettings {
                         .find(|symbols| symbols.config_value() == value.trim());
                 }
                 "reduced_motion" => settings.reduced_motion = value.trim() == "true",
+                "prominent_window_controls" => {
+                    settings.prominent_window_controls = value.trim() == "true";
+                }
                 _ => {}
             }
         }
@@ -102,6 +107,13 @@ impl AppearanceSettings {
         if self.reduced_motion {
             theme.motion = theme.motion.reduced();
         }
+        theme.prominent_window_controls = self.prominent_window_controls;
+        theme
+    }
+
+    pub(crate) fn resolve_theme(&self, app_theme: Option<Theme>) -> Theme {
+        let mut theme = app_theme.unwrap_or_else(|| self.theme());
+        theme.prominent_window_controls = self.prominent_window_controls;
         theme
     }
 
@@ -112,6 +124,16 @@ impl AppearanceSettings {
     pub(crate) fn font_scale(&self) -> f32 {
         self.font_size / DEFAULT_FONT_SIZE
     }
+}
+
+#[cfg(test)]
+#[test]
+fn prominent_window_controls_are_opt_in_and_follow_the_system_setting() {
+    let enabled = AppearanceSettings::parse("prominent_window_controls=true\n");
+    let disabled = AppearanceSettings::parse("prominent_window_controls=invalid\n");
+    assert!(enabled.resolve_theme(Some(Theme::DARK)).prominent_window_controls);
+    assert!(!disabled.theme().prominent_window_controls);
+    assert!(!AppearanceSettings::default().theme().prominent_window_controls);
 }
 
 /// Notifies running ViewKit applications that the persisted appearance changed.

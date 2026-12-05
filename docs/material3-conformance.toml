@@ -44,6 +44,7 @@ cargo_tests = [
     "components::button::compatibility_tests::semantic_sizes_follow_shared_control_metrics",
     "components::button::compatibility_tests::symbol_and_label_share_state_colors_in_both_themes",
     "components::button::tests::focus_ring_is_visible_only_for_keyboard_modality",
+    "environment::tests::toolbar_reserves_space_for_controls_and_their_insets",
 ]
 
 [[rule]]
@@ -263,6 +264,12 @@ id = "resizable-split-view"
 title = "The desktop split separator exposes a named range and keeps its width preference across mouse, touch, and keyboard input"
 reference = "https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/"
 cargo_tests = ["components::navigation_split_view::tests::resizable_separator_supports_keyboard_pointer_and_cancelled_touch_in_both_placements"]
+
+[[rule]]
+id = "data-table-column-layout"
+title = "Table headings and body share column geometry in both Material appearances and expose column headings"
+reference = "https://www.w3.org/WAI/ARIA/apg/patterns/table/"
+cargo_tests = ["components::data_table::tests::headings_share_column_bounds_with_body_in_both_material_appearances"]
 
 [[rule]]
 id = "remaining-expressive-components"

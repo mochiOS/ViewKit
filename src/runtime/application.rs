@@ -186,7 +186,7 @@ struct WindowRuntime<Body> {
     root: Option<crate::components::DecoratedRoot<Body>>,
     root_invalid: bool,
     pending_window_drag: Option<(u64, Point)>,
-    decoration_config: Option<(crate::decoration::DecorationConfig, f64)>,
+    decoration_config: Option<(crate::decoration::DecorationConfig, f64, bool)>,
     decoration_layout: crate::decoration::DecorationLayout,
     retired_roots: Vec<(crate::components::DecoratedRoot<Body>, Rect)>,
     alert: Option<RuntimeAlert>,
@@ -404,7 +404,7 @@ where
         appearance: AppearanceSettings,
     ) -> Self {
         reset_exit_request();
-        let theme = app.theme().unwrap_or_else(|| appearance.theme());
+        let theme = appearance.resolve_theme(app.theme());
         Theme::set_current(theme);
         let mut windows = BTreeMap::new();
         windows.insert(
@@ -451,7 +451,7 @@ where
             }
             return;
         }
-        self.theme = self.app.theme().unwrap_or_else(|| self.appearance.theme());
+        self.theme = self.appearance.resolve_theme(self.app.theme());
         Theme::set_current(self.theme);
         if self.windows[&id].alert.is_some() {
             return;
@@ -476,7 +476,11 @@ where
                 resizable: options.is_resizable(),
             });
         config.resizable = options.is_resizable();
-        let key = (config, window.viewport().scale_factor);
+        let key = (
+            config,
+            window.viewport().scale_factor,
+            self.theme.prominent_window_controls,
+        );
         if self.windows[&id].decoration_config == Some(key) {
             if let Some(layout) = window.decoration_layout() {
                 let state = self.windows.get_mut(&id).unwrap();
@@ -548,7 +552,7 @@ where
                 .expect("window was ensured")
                 .environment,
         );
-        self.theme = self.app.theme().unwrap_or_else(|| self.appearance.theme());
+        self.theme = self.appearance.resolve_theme(self.app.theme());
         Theme::set_current(self.theme);
         let root = self.app.body_for(id, &context);
         let state = self.windows.get_mut(&id).expect("window was ensured");
@@ -1199,7 +1203,7 @@ where
         self.appearance = appearance;
         Theme::set_current(self.appearance.theme());
         self.app.appearance_changed();
-        self.theme = self.app.theme().unwrap_or_else(|| self.appearance.theme());
+        self.theme = self.appearance.resolve_theme(self.app.theme());
         Theme::set_current(self.theme);
         for (&id, state) in &mut self.windows {
             state.text_measurer.set_font_scale(font_scale);
