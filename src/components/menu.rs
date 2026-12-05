@@ -104,6 +104,14 @@ impl MenuItem {
         &self.interaction
     }
 
+    fn minimum_height(&self, theme: &Theme) -> f32 {
+        if self.compact {
+            theme.menu.compact_row_height
+        } else {
+            theme.layout.compact_control_height
+        }
+    }
+
     fn button(&self, theme: &Theme) -> Button {
         let foreground = if !self.enabled {
             theme.menu.disabled_foreground
@@ -200,7 +208,9 @@ impl MenuItem {
 
 impl View for MenuItem {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
-        self.button(context.theme).measure(constraints, context)
+        let minimum_height = self.minimum_height(context.theme);
+        let measured = self.button(context.theme).measure(constraints, context);
+        constraints.constrain(Size::new(measured.width, measured.height.max(minimum_height)))
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
@@ -221,7 +231,7 @@ impl View for MenuItem {
 pub struct Menu {
     content: VStack,
     compact: bool,
-    rows: Vec<(f32, f32, bool, ButtonInteractionState)>,
+    enabled_items: Vec<ButtonInteractionState>,
     height: f32,
 }
 
@@ -229,7 +239,7 @@ impl Default for Menu {
     fn default() -> Self {
         Self {
             compact: false,
-            rows: Vec::new(),
+            enabled_items: Vec::new(),
             height: 0.0,
             content: VStack::new()
                 .alignment(StackAlignment::Stretch)
@@ -262,15 +272,11 @@ impl Menu {
 
     pub fn item(mut self, mut item: MenuItem) -> Self {
         item.compact = self.compact;
-        let height = if self.compact {
-            Theme::current().menu.compact_row_height
-        } else {
-            Theme::current().layout.compact_control_height
-        };
-        self.rows
-            .push((self.height, height, item.enabled, item.interaction.clone()));
-        self.height += height;
-        self.content = std::mem::take(&mut self.content).child(item.height(height));
+        self.height += item.minimum_height(&Theme::current());
+        if item.enabled {
+            self.enabled_items.push(item.interaction.clone());
+        }
+        self.content = std::mem::take(&mut self.content).child(item);
         self
     }
 
@@ -285,10 +291,8 @@ impl Menu {
         self
     }
 
-    /// メニュー項目・グループ間隔・外側余白から必要な高さを返します。
-    ///
-    /// 構築時と同じテーマを渡してください。ポップアップの描画・入力範囲を
-    /// この高さで揃え、フォントや行高の変更時に末尾の項目がはみ出すのを防ぎます。
+    /// Baseline height before wrapped labels and accessibility font scaling.
+    /// Measure the view at its final width to lay out a popup.
     pub fn preferred_height(&self, theme: &Theme) -> f32 {
         self.height
             + 2.0
@@ -360,15 +364,11 @@ impl View for Menu {
                 ..
             } = event
             {
-                let enabled = self
-                    .rows
-                    .iter()
-                    .filter(|(_, _, enabled, _)| *enabled)
-                    .collect::<Vec<_>>();
+                let enabled = &self.enabled_items;
                 if !enabled.is_empty() {
                     let current = enabled
                         .iter()
-                        .position(|(_, _, _, state)| state.is_focused());
+                        .position(ButtonInteractionState::is_focused);
                     let down = matches!(
                         event,
                         ViewEvent::KeyPressed {
@@ -382,14 +382,7 @@ impl View for Menu {
                         None if down => 0,
                         None => enabled.len() - 1,
                     };
-                    let (offset, height, _, _) = enabled[next];
-                    let padding = context.theme.menu.compact_padding;
-                    context.request_keyboard_focus(Rect::new(
-                        bounds.origin.x + padding,
-                        bounds.origin.y + padding + offset,
-                        (bounds.size.width - padding * 2.0).max(0.0),
-                        *height,
-                    ));
+                    context.request_keyboard_focus_after_layout(enabled[next].identity());
                 }
                 return EventResult::Consumed;
             }
@@ -413,6 +406,39 @@ mod compact_tests {
         typography::TextMeasurer,
     };
     use std::cell::Cell;
+    #[test]
+    fn compact_menu_measures_scaled_labels_and_draws_separate_hit_targets() {
+        use crate::draw_command::DisplayList;
+
+        let menu = Menu::new().compact()
+            .item(MenuItem::new("このシステムについての詳細情報"))
+            .group()
+            .item(MenuItem::new("設定"));
+        let theme = Theme::current();
+        let mut measurer = TextMeasurer::new();
+        let mut size_at = |scale| {
+            measurer.set_font_scale(scale);
+            menu.measure(Constraints::loose(Size::new(200.0, 600.0)), &mut MeasureContext {
+                theme: &theme, typography: &theme.typography, text_measurer: &mut measurer,
+            })
+        };
+        let normal = size_at(1.0);
+        let large = size_at(24.0 / 13.0);
+        assert!(large.height > normal.height + theme.menu.compact_row_height);
+
+        let mut nodes = Vec::new();
+        let mut list = DisplayList::new();
+        let bounds = Rect::new(0.0, 0.0, large.width, large.height);
+        menu.paint(bounds, &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut measurer)
+            .with_accessibility_nodes(&mut nodes));
+        let rows: Vec<_> = nodes.iter().filter(|node| node.role == AccessibilityRole::MenuItem).collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].label.as_deref(), Some("このシステムについての詳細情報"));
+        assert!(rows[0].bounds.size.height > rows[1].bounds.size.height);
+        assert!(rows[0].bounds.origin.y + rows[0].bounds.size.height < rows[1].bounds.origin.y);
+        assert!(rows[1].bounds.origin.y + rows[1].bounds.size.height <= large.height);
+    }
+
     #[test]
     fn compact_items_activate_by_keyboard_but_disabled_user_label_does_not() {
         let calls = Rc::new(Cell::new(0));
