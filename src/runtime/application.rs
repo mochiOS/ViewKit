@@ -51,6 +51,7 @@ enum WindowRequest {
         id: WindowId,
         title: String,
         message: String,
+        labels: DocumentConfirmationLabels,
         on_save: Box<dyn FnOnce()>,
         on_discard: Box<dyn FnOnce()>,
         on_cancel: Box<dyn FnOnce()>,
@@ -101,11 +102,48 @@ pub fn request_alert_window(
     id
 }
 
+/// Text for the three standard actions in a document confirmation.
+pub struct DocumentConfirmationLabels {
+    pub save: String,
+    pub discard: String,
+    pub cancel: String,
+}
+
+impl Default for DocumentConfirmationLabels {
+    fn default() -> Self {
+        Self {
+            save: String::from("Save"),
+            discard: String::from("Don't Save"),
+            cancel: String::from("Cancel"),
+        }
+    }
+}
+
 /// Presents a frontmost unsaved-changes window with Save, Don't Save, and
 /// Cancel actions. Closing the window is equivalent to choosing Cancel.
 pub fn request_document_confirmation_window(
     title: impl Into<String>,
     message: impl Into<String>,
+    on_save: impl FnOnce() + 'static,
+    on_discard: impl FnOnce() + 'static,
+    on_cancel: impl FnOnce() + 'static,
+) -> WindowId {
+    request_document_confirmation_window_with_labels(
+        title,
+        message,
+        DocumentConfirmationLabels::default(),
+        on_save,
+        on_discard,
+        on_cancel,
+    )
+}
+
+/// Presents the standard document confirmation with labels supplied by the caller.
+/// Enter keeps the Save action. Escape and closing the window invoke Cancel.
+pub fn request_document_confirmation_window_with_labels(
+    title: impl Into<String>,
+    message: impl Into<String>,
+    labels: DocumentConfirmationLabels,
     on_save: impl FnOnce() + 'static,
     on_discard: impl FnOnce() + 'static,
     on_cancel: impl FnOnce() + 'static,
@@ -117,6 +155,7 @@ pub fn request_document_confirmation_window(
             id,
             title: title.into(),
             message: message.into(),
+            labels,
             on_save: Box::new(on_save),
             on_discard: Box::new(on_discard),
             on_cancel: Box::new(on_cancel),
@@ -210,7 +249,7 @@ struct RuntimeAlert {
 }
 
 struct RuntimeDialogAction {
-    label: &'static str,
+    label: String,
     prominent: bool,
     callback: Option<Box<dyn FnOnce()>>,
 }
@@ -236,7 +275,7 @@ fn runtime_alert_view(
                 ButtonStyle::Standard
             };
             row.child(
-                Button::new(action.label)
+                Button::new(action.label.as_str())
                     .style(style)
                     .on_click(move || selection.set(Some(index))),
             )
@@ -314,9 +353,9 @@ impl<Body> WindowRuntime<Body> {
         on_dismiss: Box<dyn FnOnce()>,
         appearance: &AppearanceSettings,
     ) -> Self {
-        let mut window = Self::new(String::from("Error"), appearance);
+        let mut window = Self::new(title.clone(), appearance);
         let actions = vec![RuntimeDialogAction {
-            label: "OK",
+            label: String::from("OK"),
             prominent: true,
             callback: Some(on_dismiss),
         }];
@@ -341,6 +380,7 @@ impl<Body> WindowRuntime<Body> {
     fn new_confirmation(
         title: String,
         message: String,
+        labels: DocumentConfirmationLabels,
         on_save: Box<dyn FnOnce()>,
         on_discard: Box<dyn FnOnce()>,
         on_cancel: Box<dyn FnOnce()>,
@@ -349,17 +389,17 @@ impl<Body> WindowRuntime<Body> {
         let mut window = Self::new(title.clone(), appearance);
         let actions = vec![
             RuntimeDialogAction {
-                label: "Cancel",
+                label: labels.cancel,
                 prominent: false,
                 callback: Some(on_cancel),
             },
             RuntimeDialogAction {
-                label: "Don't Save",
+                label: labels.discard,
                 prominent: false,
                 callback: Some(on_discard),
             },
             RuntimeDialogAction {
-                label: "Save",
+                label: labels.save,
                 prominent: true,
                 callback: Some(on_save),
             },
@@ -751,6 +791,7 @@ where
                     id,
                     title,
                     message,
+                    labels,
                     on_save,
                     on_discard,
                     on_cancel,
@@ -761,6 +802,7 @@ where
                         WindowRuntime::new_confirmation(
                             title,
                             message,
+                            labels,
                             on_save,
                             on_discard,
                             on_cancel,
@@ -2105,7 +2147,7 @@ mod tests {
             dialog
                 .actions
                 .iter()
-                .map(|action| action.label)
+                .map(|action| action.label.as_str())
                 .collect::<Vec<_>>(),
             ["Cancel", "Don't Save", "Save"]
         );
@@ -2128,14 +2170,33 @@ mod tests {
         let mut runtime = ApplicationRuntime::new(app);
         let saved = Rc::new(Cell::new(false));
         let saved_callback = Rc::clone(&saved);
-        let confirmation = request_document_confirmation_window(
-            "Save changes?",
-            "Unsaved changes will be lost.",
+        let confirmation = request_document_confirmation_window_with_labels(
+            "変更を保存しますか？",
+            "保存していない変更は失われます。",
+            DocumentConfirmationLabels {
+                save: String::from("保存"),
+                discard: String::from("保存しない"),
+                cancel: String::from("キャンセル"),
+            },
             move || saved_callback.set(true),
             || {},
             || {},
         );
-        let _ = runtime.take_window_commands();
+        let commands = runtime.take_window_commands();
+        assert!(matches!(
+            commands.as_slice(),
+            [PlatformWindowCommand::Open { id, config }]
+                if *id == confirmation && config.title == "変更を保存しますか？"
+        ));
+        let dialog = runtime.windows[&confirmation].alert.as_ref().unwrap();
+        assert_eq!(
+            dialog
+                .actions
+                .iter()
+                .map(|action| action.label.as_str())
+                .collect::<Vec<_>>(),
+            ["キャンセル", "保存しない", "保存"]
+        );
 
         runtime.handle_alert_event(
             confirmation,
