@@ -10,7 +10,7 @@
 use super::{
     BrowserTokens, ButtonDesign, Color, ColorTokens, ControlAppearance, ControlMetrics,
     ControlVisualState, CornerRadius, DesignSystem, Motion, MotionTokens, RadiusTokens, Shadow,
-    ShadowSet, ShadowStyle, ShellTokens, Theme,
+    ShadowSet, ShadowStyle, ShellTokens, SnackbarTokens, Theme,
 };
 use crate::{
     components::{FloatingToolbarStyle, NavigationPresentation, SplitButtonSize, SplitButtonStyle, SymbolSet},
@@ -253,6 +253,7 @@ struct Roles {
     outline_variant: Color,
     inverse_surface: Color,
     inverse_on_surface: Color,
+    inverse_primary: Color,
 }
 
 const fn rgb(value: u32) -> Color {
@@ -286,6 +287,7 @@ const LIGHT: Roles = Roles {
     outline_variant: rgb(0xc5c6cb),
     inverse_surface: rgb(0x303030),
     inverse_on_surface: rgb(0xf1f1f1),
+    inverse_primary: rgb(0x9fcafc),
 };
 const DARK: Roles = Roles {
     primary: rgb(0x9fcafc),
@@ -314,6 +316,7 @@ const DARK: Roles = Roles {
     outline_variant: rgb(0x45474b),
     inverse_surface: rgb(0xe2e2e2),
     inverse_on_surface: rgb(0x303030),
+    inverse_primary: rgb(0x34618d),
 };
 
 const fn style(size: f32, height: f32, weight: FontWeight, tracking: f32) -> TextStyle {
@@ -382,6 +385,13 @@ pub(super) fn with_accent(theme: Theme, accent: Color) -> Theme {
         roles.primary = foreground;
         roles.on_primary = foreground.readable_foreground();
         roles.primary_container = layer(roles.container, foreground, 18);
+        for strength in [0, 20, 40, 60, 80, 100] {
+            let candidate = layer(accent.over(roles.inverse_surface), roles.inverse_on_surface, strength);
+            if candidate.contrast_ratio(roles.inverse_surface) >= 4.5 {
+                roles.inverse_primary = candidate;
+                break;
+            }
+        }
     }
     apply_roles(theme, roles)
 }
@@ -547,6 +557,9 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
         sidebar_selection: roles.secondary_container,
         ..BrowserTokens::from_colors(theme.colors)
     };
+    theme.snackbar = SnackbarTokens::from_shell(theme.shell, roles.inverse_primary);
+    // SnackbarTokens.ContainerShape is the Material extra-small 4-unit radius.
+    theme.snackbar.radius = CornerRadius::Custom(4.0);
     theme
 }
 

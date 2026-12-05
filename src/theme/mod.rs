@@ -21,7 +21,7 @@ mod spacing;
 )]
 mod theme;
 
-pub use application::{BrowserTokens, ShellTokens};
+pub use application::{BrowserTokens, ShellTokens, SnackbarTokens};
 pub use button_design::ButtonDesign;
 pub use color::{Color, ColorTokens};
 pub use control::{

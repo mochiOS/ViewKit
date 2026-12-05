@@ -291,6 +291,15 @@ reference = "https://www.w3.org/WAI/ARIA/apg/patterns/table/"
 cargo_tests = ["components::data_table::tests::headings_share_column_bounds_with_body_in_both_material_appearances"]
 
 [[rule]]
+id = "snackbar-status-and-action"
+title = "The status surface uses inverse colors, reflows long messages, and keeps the action accessible"
+reference = "https://m3.material.io/components/snackbar/overview"
+cargo_tests = [
+    "components::snackbar::tests::snackbar_uses_inverse_roles_and_wraps_message_and_action_without_collision",
+    "components::snackbar::tests::status_action_dispatch_matches_accessibility_bounds_for_keyboard_and_pointer",
+]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"

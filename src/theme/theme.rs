@@ -7,7 +7,7 @@ use super::{
     ControlMetrics, DesignSystem, DialogTokens, DividerTokens, FigmaColorTokens, FigmaTokens, LayoutTokens,
     ListTokens, MenuTokens, MessageBubbleTokens, MotionTokens, PickerTokens, PopoverTokens,
     ProgressBarTokens, RadiusTokens, ScrollBarTokens, SegmentedControlTokens,
-    SelectionControlTokens, ShadowTokens, ShellTokens, SliderTokens, SpacingTokens, StepperTokens,
+    SelectionControlTokens, ShadowTokens, ShellTokens, SliderTokens, SnackbarTokens, SpacingTokens, StepperTokens,
     SurfaceTokens, SwitchTokens, TabsTokens, TextFieldTokens, TooltipTokens,
 };
 use crate::{components::SymbolSet, typography::Typography};
@@ -41,6 +41,7 @@ pub struct Theme {
     pub stepper: StepperTokens,
     pub progress_bar: ProgressBarTokens,
     pub tooltip: TooltipTokens,
+    pub snackbar: SnackbarTokens,
     pub message_bubble: MessageBubbleTokens,
     pub badge: BadgeTokens,
     pub avatar: AvatarTokens,
@@ -89,6 +90,7 @@ impl Theme {
         stepper: StepperTokens::from_colors(colors_from_figma(FigmaTokens::LIGHT, false)),
         progress_bar: ProgressBarTokens::from_colors(colors_from_figma(FigmaTokens::LIGHT, false)),
         tooltip: TooltipTokens::from_colors(colors_from_figma(FigmaTokens::LIGHT, false)),
+        snackbar: SnackbarTokens::from_shell(ShellTokens::LIGHT, ShellTokens::DARK.action),
         message_bubble: MessageBubbleTokens::from_colors(colors_from_figma(
             FigmaTokens::LIGHT,
             false,
@@ -139,6 +141,7 @@ impl Theme {
         stepper: StepperTokens::from_colors(colors_from_figma(FigmaTokens::DARK, true)),
         progress_bar: ProgressBarTokens::from_colors(colors_from_figma(FigmaTokens::DARK, true)),
         tooltip: TooltipTokens::from_colors(colors_from_figma(FigmaTokens::DARK, true)),
+        snackbar: SnackbarTokens::from_shell(ShellTokens::DARK, ShellTokens::LIGHT.action_pressed),
         message_bubble: MessageBubbleTokens::from_colors(colors_from_figma(
             FigmaTokens::DARK,
             true,

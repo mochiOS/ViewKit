@@ -1,4 +1,35 @@
-use super::{Color, ColorTokens, FigmaTokens, ShadowSet, ShadowTokens};
+use super::{Color, ColorTokens, CornerRadius, FigmaTokens, ShadowSet, ShadowStyle, ShadowTokens};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnackbarTokens {
+    pub background: Color,
+    pub foreground: Color,
+    pub action: Color,
+    pub radius: CornerRadius,
+    pub shadow: ShadowStyle,
+    pub maximum_width: f32,
+    pub minimum_height: f32,
+    pub multiline_height: f32,
+    pub horizontal_padding: f32,
+    pub vertical_padding: f32,
+}
+
+impl SnackbarTokens {
+    pub(super) const fn from_shell(shell: ShellTokens, inverse_action: Color) -> Self {
+        Self {
+            background: shell.inverse_surface.with_alpha(255),
+            foreground: shell.inverse_text,
+            action: inverse_action,
+            radius: CornerRadius::Small,
+            shadow: ShadowStyle::Floating,
+            maximum_width: 600.0,
+            minimum_height: 48.0,
+            multiline_height: 68.0,
+            horizontal_padding: 16.0,
+            vertical_padding: 6.0,
+        }
+    }
+}
 
 /// Colors and elevation used by desktop-shell surfaces.
 #[derive(Clone, Copy, Debug, PartialEq)]
