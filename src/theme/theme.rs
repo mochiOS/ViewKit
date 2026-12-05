@@ -19,6 +19,8 @@ pub struct Theme {
     dark: bool,
     /// Use larger, more distinct system window controls.
     pub prominent_window_controls: bool,
+    /// Keep the edges of enabled buttons visible without pointer hover.
+    pub show_button_boundaries: bool,
     pub symbols: SymbolSet,
     pub button_design: ButtonDesign,
     pub colors: ColorTokens,
@@ -59,6 +61,7 @@ impl Theme {
     pub const LIGHT: Self = Self {
         design_system: DesignSystem::Omochi,
         prominent_window_controls: false,
+        show_button_boundaries: false,
         dark: false,
         symbols: SymbolSet::VkSymbols,
         button_design: ButtonDesign::Omochi,
@@ -108,6 +111,7 @@ impl Theme {
     pub const DARK: Self = Self {
         design_system: DesignSystem::Omochi,
         prominent_window_controls: false,
+        show_button_boundaries: false,
         dark: true,
         symbols: SymbolSet::VkSymbols,
         button_design: ButtonDesign::Omochi,

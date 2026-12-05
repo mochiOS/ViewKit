@@ -2,7 +2,7 @@
 
 use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Rect, Size};
-use crate::theme::{CornerRadius, Theme};
+use crate::theme::{Color, CornerRadius, Theme};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
 use super::background::EmptyView;
@@ -128,7 +128,7 @@ impl<Content> Surface<Content> {
         } else {
             context.pane_container()
         };
-        paint(context);
+        context.with_control_surface(self.background(context.theme), paint);
         if self.kind == SurfaceKind::App {
             context.set_pane_container(previous);
         }
@@ -180,25 +180,27 @@ impl<Content> Surface<Content> {
         result
     }
 
-    fn chrome(&self, theme: &Theme) -> Rectangle {
+    fn background(&self, theme: &Theme) -> Color {
         match self.kind {
-            SurfaceKind::App => {
-                Rectangle::new().color(RectangleColor::Custom(theme.surface.app_background))
-            }
-            SurfaceKind::Pane => {
-                Rectangle::new().color(RectangleColor::Custom(theme.surface.pane_background))
-            }
-            SurfaceKind::Sidebar => {
-                Rectangle::new().color(RectangleColor::Custom(theme.surface.sidebar_background))
-            }
-            SurfaceKind::Floating => Rectangle::new()
-                .color(RectangleColor::Custom(theme.surface.floating_background))
+            SurfaceKind::App => theme.surface.app_background,
+            SurfaceKind::Pane => theme.surface.pane_background,
+            SurfaceKind::Sidebar => theme.surface.sidebar_background,
+            SurfaceKind::Floating => theme.surface.floating_background,
+        }
+    }
+
+    fn chrome(&self, theme: &Theme) -> Rectangle {
+        let rectangle = Rectangle::new().color(RectangleColor::Custom(self.background(theme)));
+        if self.kind == SurfaceKind::Floating {
+            rectangle
                 .radius(self.radius.unwrap_or(theme.surface.floating_radius))
                 .shadow(theme.surface.floating_shadow)
                 .border(BorderStyle::custom(
                     theme.surface.floating_border,
                     theme.surface.floating_stroke_width,
-                )),
+                ))
+        } else {
+            rectangle
         }
     }
 }

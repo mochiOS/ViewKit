@@ -134,7 +134,9 @@ impl<Content: View> View for Toolbar<Content> {
                 text_measurer: &mut *context.text_measurer,
             },
         );
-        self.content.paint(content, context);
+        context.with_control_surface(color.resolve(context), |context| {
+            self.content.paint(content, context);
+        });
     }
 
     fn handle_event(

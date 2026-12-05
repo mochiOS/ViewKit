@@ -76,6 +76,7 @@ pub struct PaintContext<'a> {
     inherited_corner_radii: Vec<f32>,
     list_row_edges: Option<(bool, bool)>,
     control_foreground: Option<crate::theme::Color>,
+    control_surface: crate::theme::Color,
     pane_container: Option<Rect>,
     window_active: bool,
 }
@@ -142,6 +143,7 @@ impl<'a> PaintContext<'a> {
             inherited_corner_radii: Vec::new(),
             list_row_edges: None,
             control_foreground: None,
+            control_surface: theme.surface.app_background,
             pane_container: None,
             window_active: true,
         }
@@ -278,6 +280,21 @@ impl<'a> PaintContext<'a> {
 
     pub(crate) fn control_foreground(&self) -> Option<crate::theme::Color> {
         self.control_foreground
+    }
+
+    pub(crate) fn control_surface(&self) -> crate::theme::Color {
+        self.control_surface
+    }
+
+    pub(crate) fn with_control_surface(
+        &mut self,
+        color: crate::theme::Color,
+        paint: impl FnOnce(&mut Self),
+    ) {
+        let previous = self.control_surface;
+        self.control_surface = color.over(previous);
+        paint(self);
+        self.control_surface = previous;
     }
 
     pub(crate) fn with_control_foreground(

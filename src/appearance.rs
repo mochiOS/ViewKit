@@ -18,6 +18,7 @@ pub(crate) struct AppearanceSettings {
     symbols: Option<SymbolSet>,
     reduced_motion: bool,
     prominent_window_controls: bool,
+    show_button_boundaries: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -33,6 +34,7 @@ impl Default for AppearanceSettings {
             symbols: None,
             reduced_motion: false,
             prominent_window_controls: false,
+            show_button_boundaries: false,
         }
     }
 }
@@ -85,6 +87,9 @@ impl AppearanceSettings {
                 "prominent_window_controls" => {
                     settings.prominent_window_controls = value.trim() == "true";
                 }
+                "show_button_boundaries" => {
+                    settings.show_button_boundaries = value.trim() == "true";
+                }
                 _ => {}
             }
         }
@@ -108,12 +113,14 @@ impl AppearanceSettings {
             theme.motion = theme.motion.reduced();
         }
         theme.prominent_window_controls = self.prominent_window_controls;
+        theme.show_button_boundaries = self.show_button_boundaries;
         theme
     }
 
     pub(crate) fn resolve_theme(&self, app_theme: Option<Theme>) -> Theme {
         let mut theme = app_theme.unwrap_or_else(|| self.theme());
         theme.prominent_window_controls = self.prominent_window_controls;
+        theme.show_button_boundaries = self.show_button_boundaries;
         theme
     }
 
@@ -134,6 +141,17 @@ fn prominent_window_controls_are_opt_in_and_follow_the_system_setting() {
     assert!(enabled.resolve_theme(Some(Theme::DARK)).prominent_window_controls);
     assert!(!disabled.theme().prominent_window_controls);
     assert!(!AppearanceSettings::default().theme().prominent_window_controls);
+}
+
+#[cfg(test)]
+#[test]
+fn button_boundaries_follow_the_system_setting_in_custom_themes() {
+    let enabled = AppearanceSettings::parse("show_button_boundaries=true\n");
+    assert!(enabled.theme().show_button_boundaries);
+    assert!(enabled.resolve_theme(Some(Theme::MATERIAL_DARK)).show_button_boundaries);
+    assert!(!enabled.theme().prominent_window_controls);
+    assert!(!AppearanceSettings::default().theme().show_button_boundaries);
+    assert!(!AppearanceSettings::parse("show_button_boundaries=off\n").theme().show_button_boundaries);
 }
 
 /// Notifies running ViewKit applications that the persisted appearance changed.

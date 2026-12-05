@@ -158,7 +158,7 @@ impl TitleBar {
                 // Standard component overlays (tooltips, IME candidates,
                 // popovers) may extend into the content area. The separate
                 // compositor-owned surface protects the system control strip.
-                view.paint(bounds, cx);
+                cx.with_control_surface(self.background.resolve(cx), |cx| view.paint(bounds, cx));
             }
         }
         if self.separator {

@@ -21,6 +21,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "visible-button-boundaries"
+title = "Optional resting button outlines and keyboard focus contrast with the surrounding surface"
+reference = "https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast"
+cargo_tests = [
+    "appearance::button_boundaries_follow_the_system_setting_in_custom_themes",
+    "components::button::compatibility_tests::visible_button_boundaries_are_independent_of_hover_focus_and_icon_labels",
+]
+
+[[rule]]
 id = "symbols"
 title = "Every public ViewKit symbol resolves to an embedded Material glyph"
 reference = "https://developers.google.com/fonts/docs/material_symbols"

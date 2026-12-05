@@ -71,6 +71,20 @@ impl Color {
             Self::WHITE
         }
     }
+    /// Resolves an outline with at least 3:1 contrast against an opaque surface.
+    pub fn contrasting_outline_on(self, surface: Self) -> Self {
+        let color = self.over(surface);
+        if color.contrast_ratio(surface) >= 3.0 {
+            return color;
+        }
+        let ink = surface.readable_foreground();
+        let toned = ink.with_alpha(150).over(surface);
+        if toned.contrast_ratio(surface) >= 3.0 {
+            toned
+        } else {
+            ink
+        }
+    }
     /// Composites unassociated UI colors under the encoded-UNORM surface contract.
     /// This is also used to predict the actual contrast of translucent materials.
     pub fn over(self, background: Self) -> Self {

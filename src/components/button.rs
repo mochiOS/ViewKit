@@ -702,11 +702,14 @@ impl Button {
         let visual_state = self.interaction.visual_state();
         let design = context.theme.button_design;
         let tokens = design.tokens(context.theme);
+        let outline = context.theme.show_button_boundaries && self.enabled
+            && matches!(self.accessibility_role, AccessibilityRole::Button | AccessibilityRole::ComboBox);
         let stroke_width = if matches!(self.style, ButtonStyle::Custom { .. }) {
             context.theme.button.stroke_width
         } else {
             tokens.stroke_width
         };
+        let stroke_width = if outline { stroke_width.max(2.0) } else { stroke_width };
 
         let mut appearance = self.style.resolve(context.theme, visual_state);
         let toolbar_foreground = context.control_foreground().filter(|_| {
@@ -735,7 +738,7 @@ impl Button {
         }
 
         let now = std::time::Instant::now();
-        let (appearance, next) = self.interaction.inner.borrow_mut().appearance.sample(
+        let (mut appearance, next) = self.interaction.inner.borrow_mut().appearance.sample(
             appearance,
             context.theme.motion.fast,
             now,
@@ -746,6 +749,10 @@ impl Button {
         );
         if let Some(next) = next {
             context.request_redraw_in_at(bounds.expanded(16.0), next);
+        }
+        let surface = context.control_surface();
+        if outline {
+            appearance.border = context.theme.colors.text_secondary.contrasting_outline_on(surface);
         }
 
         let shadow = if let Some(shadow) = self.shadow {
@@ -780,26 +787,21 @@ impl Button {
         let interaction = self.interaction.inner.borrow();
         if interaction.focused && interaction.focus_visible && self.focus_ring_visible {
             let ring_width = tokens.focus_ring_width;
+            let focus_color = toolbar_foreground.unwrap_or(tokens.focus_ring);
+            let (focus_color, outset) = if outline {
+                (focus_color.contrasting_outline_on(surface), ring_width + 2.0)
+            } else {
+                (focus_color, ring_width)
+            };
             Rectangle::new()
                 .color(RectangleColor::Custom(Color::TRANSPARENT))
                 .radius(CornerRadius::Custom(
                     radius.resolve(&context.theme.radius, bounds.size.width, bounds.size.height)
-                        + ring_width,
+                        + outset,
                 ))
                 .shadow(ShadowStyle::None)
-                .border(BorderStyle::custom(
-                    toolbar_foreground.unwrap_or(tokens.focus_ring),
-                    ring_width,
-                ))
-                .paint(
-                    Rect::new(
-                        bounds.origin.x - ring_width,
-                        bounds.origin.y - ring_width,
-                        bounds.size.width + ring_width * 2.0,
-                        bounds.size.height + ring_width * 2.0,
-                    ),
-                    context,
-                );
+                .border(BorderStyle::custom(focus_color, ring_width))
+                .paint(bounds.expanded(outset), context);
         }
         drop(interaction);
 
@@ -1647,6 +1649,50 @@ mod compatibility_tests {
                 .with_accessibility_nodes(&mut nodes),
         );
         (list, nodes)
+    }
+
+    #[test]
+    fn visible_button_boundaries_are_independent_of_hover_focus_and_icon_labels() {
+        use crate::components::IconButton;
+
+        let bounds = Rect::new(10.0, 10.0, 120.0, 36.0);
+        for mut theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK, Theme::LIGHT, Theme::DARK] {
+            let button = Button::new("Actions").style(ButtonStyle::Ghost);
+            let icon = IconButton::new(SymbolName::Search);
+            let disabled = Button::new("Unavailable").style(ButtonStyle::Ghost).enabled(false);
+            let surface = if theme == Theme::MATERIAL_LIGHT { Color::BLACK } else { Color::WHITE };
+            let capture = |view: &dyn View, theme: &Theme| {
+                let mut list = crate::draw_command::DisplayList::new();
+                let mut text = crate::typography::TextMeasurer::new();
+                let mut context = PaintContext::new(&mut list, theme, &theme.typography, &mut text);
+                context.with_control_surface(surface, |context| view.paint(bounds, context));
+                list.commands().iter().filter_map(|command| match command {
+                    DrawCommand::StrokeInsideRoundedRect { rect, color, width, .. }
+                    | DrawCommand::StrokeRoundedRect { rect, color, width, .. }
+                    | DrawCommand::StrokeRect { rect, color, width } => Some((*rect, *color, *width)),
+                    _ => None,
+                }).collect::<Vec<_>>()
+            };
+            assert!(capture(&button, &theme).is_empty());
+            assert!(capture(&icon, &theme).is_empty());
+            theme.show_button_boundaries = true;
+            for view in [&button as &dyn View, &icon] {
+                let resting = capture(view, &theme);
+                assert_eq!(resting.len(), 1);
+                assert!(resting[0].1.contrast_ratio(surface) >= 3.0);
+                assert!(resting[0].2 >= 2.0);
+            }
+            assert!(capture(&disabled, &theme).is_empty());
+            {
+                let mut interaction = button.interaction.inner.borrow_mut();
+                interaction.focused = true;
+                interaction.focus_visible = true;
+            }
+            let focused = capture(&button, &theme);
+            assert_eq!(focused.len(), 2);
+            assert!(focused[0].0.origin.x < bounds.origin.x - 1.0);
+            assert!(focused[0].1.contrast_ratio(surface) >= 3.0);
+        }
     }
 
     #[test]

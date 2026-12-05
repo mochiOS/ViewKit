@@ -111,8 +111,9 @@ impl<Content: View> View for FloatingToolbar<Content> {
                 text_measurer: context.text_measurer,
             },
         );
-        context
-            .with_control_foreground(tokens.content, |context| self.content.paint(child, context));
+        context.with_control_surface(tokens.surface, |context| {
+            context.with_control_foreground(tokens.content, |context| self.content.paint(child, context));
+        });
     }
 
     fn handle_event(
