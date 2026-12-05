@@ -39,6 +39,30 @@ def image_digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def window_accessibility_failure(report, minimum_contrast):
+    contrast = report["restingButtonContrast"]
+    controls = ["picker", "title-buttons", "segmented-buttons"]
+    if contrast["controls"] != controls:
+        return "The required control boundaries were not measured."
+    before, after = contrast["before"], contrast["after"]
+    if len(before) != len(controls) or len(after) != len(controls):
+        return "The control boundary measurements are incomplete."
+    for control, baseline, enabled in zip(controls, before, after):
+        if (type(baseline) not in (int, float) or type(enabled) not in (int, float)
+                or not 1 <= baseline <= 21 or not minimum_contrast <= enabled <= 21):
+            return f"The {control} boundary did not meet the required contrast."
+    dimensions = report["accessibilityWindowControls"]
+    standard, enlarged = (dimensions[key] for key in ("standardCaptionPixels", "enlargedCaptionPixels"))
+    if type(standard) is not int or type(enlarged) is not int or not 0 < standard < enlarged:
+        return "The window caption did not expand when larger controls were enabled."
+    settings = report["guestAccessibilitySettings"]
+    if not isinstance(settings, list) or not all(
+        value in settings for value in ("prominent_window_controls=true", "show_button_boundaries=true")
+    ):
+        return "The image did not persist both accessibility settings."
+    return None
+
+
 def verify_lab(rule, evidence, revision, digest):
     if evidence is None:
         return "unverified", "No image and Product Lab evidence were supplied."
@@ -57,6 +81,10 @@ def verify_lab(rule, evidence, revision, digest):
                 return "failed", "The guest did not run with verified KVM acceleration."
         if report["passed"] is not True or report["failures"] != []:
             return "failed", "Product Lab reported a failing scenario."
+        if "min_button_boundary_contrast" in rule:
+            failure = window_accessibility_failure(report, rule["min_button_boundary_contrast"])
+            if failure is not None:
+                return "failed", failure
         if "resize_drag_pixels" in rule:
             resize = report["settingsResize"]
             start, handle, finish = (resize[key] for key in ("previousRight", "handleX", "right"))

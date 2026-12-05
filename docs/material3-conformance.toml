@@ -162,6 +162,35 @@ checkpoints = [
 ]
 
 [[rule]]
+id = "native-accessible-window-controls-light"
+title = "The light desktop displays resting outlines, operates enlarged window controls, and saves both preferences"
+reference = "https://www.w3.org/TR/WCAG22/#non-text-contrast"
+lab_profile = "light-material"
+lab_directory = "snackbar-image-guest-light-material"
+boot_appearance = "light-material"
+require_kvm = true
+min_button_boundary_contrast = 3.0
+checkpoints = [
+    "sign-in", "desktop", "settings", "button-boundaries-off", "button-boundaries-caption",
+    "button-boundaries-on", "accessibility-enabled", "accessibility-maximized", "accessibility-restored",
+]
+
+[[rule]]
+id = "native-accessible-window-controls-dark"
+title = "The dark desktop displays resting outlines, operates enlarged window controls, and saves both preferences"
+reference = "https://www.w3.org/TR/WCAG22/#non-text-contrast"
+lab_profile = "dark-material"
+lab_directory = "snackbar-image-guest-dark-material"
+boot_appearance = "dark-material"
+require_kvm = true
+min_button_boundary_contrast = 3.0
+checkpoints = [
+    "sign-in", "desktop", "settings", "button-boundaries-off", "button-boundaries-caption",
+    "button-boundaries-on", "accessibility-enabled", "accessibility-maximized", "accessibility-restored",
+    "keyboard-launcher", "keyboard-terminal-output", "accessibility-existing-terminal",
+]
+
+[[rule]]
 id = "native-window-resize-light"
 title = "The light Settings content follows the frame after an edge drag and the close control stays usable"
 reference = "https://m3.material.io/foundations/accessible-design/overview"
