@@ -800,6 +800,8 @@ impl ProgressBarTokens {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TooltipTokens {
+    pub minimum_width: f32,
+    pub maximum_width: f32,
     pub background: Color,
     pub foreground: Color,
     pub border: Color,
@@ -963,6 +965,8 @@ impl MessageBubbleTokens {
 impl TooltipTokens {
     pub const fn from_colors(colors: ColorTokens) -> Self {
         Self {
+            minimum_width: 0.0,
+            maximum_width: 320.0,
             background: colors.elevated_surface,
             foreground: colors.text_primary,
             border: colors.border,

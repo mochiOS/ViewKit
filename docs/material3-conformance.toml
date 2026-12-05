@@ -357,6 +357,21 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "plain-tooltip"
+title = "Plain tooltips use the provider dimensions and preserve complete enlarged English and Japanese labels"
+reference = "https://m3.material.io/components/tooltips/overview"
+cargo_tests = [
+    "components::tooltip::tests::material_plain_tooltip_dimensions_use_provider_tokens",
+    "components::tooltip::tests::tooltip_paints_full_scaled_labels_inside_its_measurement",
+]
+
+[[rule]]
+id = "readable-sidebar-labels"
+title = "Settings navigation labels wrap at large text sizes and preserve focus and pointer bounds"
+reference = "https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html"
+cargo_tests = ["components::sidebar::custom_content_tests::wrapped_labels_grow_with_text_and_keep_the_full_row_clickable"]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"

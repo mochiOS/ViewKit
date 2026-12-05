@@ -507,8 +507,16 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
             contraction_easing: [0.2, 0.0, 0.0, 1.0],
         },
     };
+    // PlainTooltipTokens 41.1.19: inverse colors, CornerExtraSmall, and Space100/50 insets.
+    theme.tooltip.minimum_width = 40.0;
+    theme.tooltip.maximum_width = 320.0;
+    theme.tooltip.minimum_height = 24.0;
+    theme.tooltip.horizontal_padding = 8.0;
+    theme.tooltip.vertical_padding = 4.0;
+    theme.tooltip.radius = CornerRadius::Custom(4.0);
     theme.tooltip.background = roles.inverse_surface;
     theme.tooltip.foreground = roles.inverse_on_surface;
+    theme.tooltip.stroke_width = 0.0;
     theme.tooltip.shadow = ShadowStyle::None;
     theme.menu.compact_radius = SMALL_RADIUS;
     theme.scrollbar.track_color = roles.on_surface.with_alpha(16);
