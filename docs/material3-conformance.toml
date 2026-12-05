@@ -30,6 +30,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "shell-decoration-provider"
+title = "The shell follows provider caption geometry, separators and wallpaper policy"
+reference = "https://m3.material.io/styles/color/roles"
+cargo_tests = [
+    "theme::desktop::tests::window_caption_uses_provider_surface_type_and_separator",
+    "theme::desktop::tests::dock_can_follow_wallpaper_or_keep_the_selected_appearance",
+]
+
+[[rule]]
 id = "symbols"
 title = "Every public ViewKit symbol resolves to an embedded Material glyph"
 reference = "https://developers.google.com/fonts/docs/material_symbols"

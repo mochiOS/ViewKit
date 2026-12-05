@@ -5,6 +5,7 @@ mod color;
 mod control;
 mod control_metrics;
 mod design;
+mod desktop;
 mod divider;
 mod figma;
 mod layout;
@@ -34,6 +35,7 @@ pub use control::{
 };
 pub use control_metrics::{ControlMetrics, ControlSize, RowDensity};
 pub use design::DesignSystem;
+pub use desktop::{WindowCaptionStyle, WindowControlStyle};
 pub(crate) use design::{ModalDrawerTokens, ModalRailTokens, NavigationTokens};
 pub use divider::{DividerThickness, DividerTokens};
 pub use figma::{
