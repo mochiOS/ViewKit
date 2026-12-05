@@ -29,6 +29,8 @@ pub enum AccessibilityRole {
     TableColumnHeader,
     Toolbar,
     Tooltip,
+    Tree,
+    TreeItem,
 }
 
 /// Stable identity used to preserve focus across ordinary tree rebuilds.
@@ -49,6 +51,15 @@ pub(crate) fn next_interaction_identity() -> AccessibilityIdentity {
     AccessibilityIdentity::Interaction(NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed))
 }
 
+/// Position in a tree and the expansion state of a parent row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TreeItemSemantics {
+    /// Root items are at level 1. Their children are at level 2.
+    pub level: usize,
+    /// Leaf items have no expansion state.
+    pub expanded: Option<bool>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessibilityNode {
     /// Stable component identity for preserving focus across layout changes.
@@ -66,6 +77,8 @@ pub struct AccessibilityNode {
     pub selected: bool,
     pub checked: Option<bool>,
     pub invalid: bool,
+    /// Hierarchical metadata for a tree item.
+    pub tree_item: Option<TreeItemSemantics>,
     /// Restricts sequential keyboard focus to focusable nodes painted after
     /// this node until the scope disappears. Dialogs and popup surfaces use
     /// this to keep focus from escaping into obscured content.
@@ -89,6 +102,7 @@ impl AccessibilityNode {
             selected: false,
             checked: None,
             invalid: false,
+            tree_item: None,
             focus_scope: false,
         }
     }

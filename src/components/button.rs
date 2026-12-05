@@ -348,6 +348,7 @@ pub struct Button {
     accessibility_role: AccessibilityRole,
     accessibility_checked: Option<bool>,
     accessibility_selected: bool,
+    tree_item: Option<crate::accessibility::TreeItemSemantics>,
     on_click: Option<RefCell<Box<dyn FnMut()>>>,
     omochi_enabled: bool,
     focus_ring_visible: bool,
@@ -374,6 +375,7 @@ impl Button {
             accessibility_role: AccessibilityRole::Button,
             accessibility_checked: None,
             accessibility_selected: false,
+            tree_item: None,
             on_click: None,
             omochi_enabled: true,
             focus_ring_visible: true,
@@ -529,6 +531,12 @@ impl Button {
         self
     }
 
+    pub(super) fn accessibility_tree_item(mut self, item: crate::accessibility::TreeItemSemantics) -> Self {
+        self.accessibility_role = AccessibilityRole::TreeItem;
+        self.tree_item = Some(item);
+        self
+    }
+
     pub fn interaction(&self) -> &ButtonInteractionState {
         &self.interaction
     }
@@ -584,6 +592,7 @@ impl Button {
             accessibility_role: AccessibilityRole::Button,
             accessibility_checked: None,
             accessibility_selected: false,
+            tree_item: None,
             on_click: None,
             omochi_enabled: false,
             focus_ring_visible: true,
@@ -698,13 +707,14 @@ impl Button {
         accessibility.focused = self.interaction.inner.borrow().focused;
         accessibility.checked = self.accessibility_checked;
         accessibility.selected = self.accessibility_selected;
+        accessibility.tree_item = self.tree_item;
         context.record_accessibility(accessibility);
 
         let visual_state = self.interaction.visual_state();
         let design = context.theme.button_design;
         let tokens = design.tokens(context.theme);
         let outline = context.theme.show_button_boundaries && self.enabled
-            && matches!(self.accessibility_role, AccessibilityRole::Button | AccessibilityRole::ComboBox);
+            && matches!(self.accessibility_role, AccessibilityRole::Button | AccessibilityRole::ComboBox | AccessibilityRole::TreeItem);
         let stroke_width = if matches!(self.style, ButtonStyle::Custom { .. }) {
             context.theme.button.stroke_width
         } else {

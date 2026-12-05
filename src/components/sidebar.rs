@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::accessibility::{AccessibilityNode, AccessibilityRole};
+use crate::accessibility::{AccessibilityNode, AccessibilityRole, TreeItemSemantics};
 use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Rect, Size};
 use crate::layout::{IntoStackChild, StackAlignment, StackGap, ViewExt};
@@ -27,6 +27,7 @@ pub struct SidebarItem {
     indent: f32,
     reserves_symbol_space: bool,
     wraps_label: bool,
+    tree_item: Option<TreeItemSemantics>,
     selected: bool,
     enabled: bool,
     interaction: ButtonInteractionState,
@@ -148,6 +149,45 @@ mod custom_content_tests {
     }
 
     #[test]
+    fn tree_rows_keep_stable_focus_and_report_hierarchy_separately_from_selection() {
+        use crate::draw_command::DisplayList;
+
+        let bounds = Rect::new(0., 0., 248., 44.);
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let interaction = ButtonInteractionState::new();
+            let row = SidebarItem::with_interaction(interaction.clone(), "資料")
+                .tree_item(2, Some(true))
+                .selected(true)
+                .on_select(|| {});
+            let mut text = TextMeasurer::new();
+            let mut events = EventContext::new(&theme, &theme.typography, &mut text);
+            row.handle_event(bounds, &ViewEvent::KeyboardFocusRequested { bounds: Some(bounds) }, &mut events);
+            let mut display = DisplayList::new();
+            let mut nodes = Vec::new();
+            let mut paint = |row: &SidebarItem| {
+                nodes.clear();
+                row.paint(bounds, &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                    .with_accessibility_nodes(&mut nodes));
+                nodes.iter().find(|node| node.role == AccessibilityRole::TreeItem).unwrap().clone()
+            };
+            let expanded = paint(&row);
+            assert_eq!(expanded.label.as_deref(), Some("資料"));
+            assert_eq!(expanded.bounds, bounds);
+            assert!(expanded.focusable && expanded.focused && expanded.selected);
+            assert_eq!(expanded.tree_item, Some(TreeItemSemantics { level: 2, expanded: Some(true) }));
+
+            let collapsed = paint(&SidebarItem::with_interaction(interaction, "資料")
+                .tree_item(2, Some(false)).on_select(|| {}));
+            assert_eq!(collapsed.identity, expanded.identity);
+            assert!(collapsed.focused && !collapsed.selected);
+            assert_eq!(collapsed.tree_item.unwrap().expanded, Some(false));
+
+            let leaf = paint(&SidebarItem::new("読書").tree_item(3, None).on_select(|| {}));
+            assert_eq!(leaf.tree_item, Some(TreeItemSemantics { level: 3, expanded: None }));
+        }
+    }
+
+    #[test]
     fn trailing_counts_share_the_navigation_rows_selection_and_hit_area() {
         use crate::{draw_command::{DisplayList, DrawCommand}, view::PaintContext};
         for theme in [Theme::LIGHT, Theme::DARK] {
@@ -176,6 +216,13 @@ mod custom_content_tests {
 }
 
 impl SidebarItem {
+    /// Describes this navigation row as a tree item for assistive technology.
+    /// A root has level 1. Pass no expansion state for a leaf.
+    pub fn tree_item(mut self, level: usize, expanded: Option<bool>) -> Self {
+        self.tree_item = Some(TreeItemSemantics { level: level.max(1), expanded });
+        self
+    }
+
     pub fn new(label: impl Into<String>) -> Self {
         Self::with_interaction(ButtonInteractionState::new(), label)
     }
@@ -190,6 +237,7 @@ impl SidebarItem {
             indent: 0.0,
             reserves_symbol_space: false,
             wraps_label: false,
+            tree_item: None,
             selected: false,
             enabled: true,
             interaction,
@@ -321,6 +369,9 @@ impl SidebarItem {
             .accessibility_role(AccessibilityRole::Button)
             .accessibility_label(self.label.clone())
             .accessibility_selected(self.selected);
+        if let Some(tree_item) = self.tree_item {
+            button = button.accessibility_tree_item(tree_item);
+        }
         if let Some(on_select) = &self.on_select {
             let on_select = Rc::clone(on_select);
             button = button.on_click(move || (on_select.borrow_mut())());

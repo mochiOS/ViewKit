@@ -372,6 +372,12 @@ reference = "https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html"
 cargo_tests = ["components::sidebar::custom_content_tests::wrapped_labels_grow_with_text_and_keep_the_full_row_clickable"]
 
 [[rule]]
+id = "folder-tree-item-semantics"
+title = "Tree rows preserve stable focus and expose hierarchy, expansion, and selection independently"
+reference = "https://www.w3.org/WAI/ARIA/apg/patterns/treeview/"
+cargo_tests = ["components::sidebar::custom_content_tests::tree_rows_keep_stable_focus_and_report_hierarchy_separately_from_selection"]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"
