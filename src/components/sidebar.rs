@@ -108,6 +108,46 @@ mod custom_content_tests {
     }
 
     #[test]
+    fn labels_that_fit_without_the_icon_wrap_with_the_icon() {
+        use crate::draw_command::{DisplayList, DrawCommand};
+        use crate::view::PaintContext;
+
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let mut text = TextMeasurer::new();
+            text.set_font_scale(24.0 / 13.0);
+            for (label, symbol) in [
+                ("ネットワーク", SymbolName::Network),
+                ("セキュリティ", SymbolName::Lock),
+            ] {
+                let item = SidebarItem::new(label).symbol(symbol).wrap_label();
+                let mut measure = MeasureContext {
+                    theme: &theme, typography: &theme.typography, text_measurer: &mut text,
+                };
+                let natural = Text::label(label).weight(500).measure(
+                    Constraints::loose(Size::new(f32::INFINITY, f32::INFINITY)), &mut measure,
+                );
+                let width = natural.width + theme.list.row_padding * 2.0 + theme.spacing.extra_small;
+                let measured = item.measure(Constraints::loose(Size::new(width, f32::INFINITY)), &mut measure);
+
+                let bounds = Rect::new(0.0, 0.0, width, measured.height);
+                let mut display = DisplayList::new();
+                item.paint(bounds, &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text));
+                let drawn = display.commands().iter().find_map(|draw| match draw {
+                    DrawCommand::DrawText { command } if command.text == label => Some(command.bounds),
+                    _ => None,
+                }).expect("the full label must be drawn");
+                let mut measure = MeasureContext {
+                    theme: &theme, typography: &theme.typography, text_measurer: &mut text,
+                };
+                let text_height = Text::label(label).weight(500).measure(
+                    Constraints::loose(Size::new(drawn.size.width, f32::INFINITY)), &mut measure,
+                ).height;
+                assert!(drawn.size.height >= text_height, "truncated navigation label {label}");
+            }
+        }
+    }
+
+    #[test]
     fn trailing_counts_share_the_navigation_rows_selection_and_hit_area() {
         use crate::{draw_command::{DisplayList, DrawCommand}, view::PaintContext};
         for theme in [Theme::LIGHT, Theme::DARK] {

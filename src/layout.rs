@@ -607,6 +607,26 @@ pub(crate) fn measure_stack(
 
     main_size += resolved_gap * children.len().saturating_sub(1) as f32;
 
+    if matches!(direction, StackDirection::Horizontal) && main_size > constraints.maximum.width {
+        // A label can fit in its initial measurement, then wrap once the
+        // horizontal stack reserves space for a leading control or icon.
+        let bounds = Rect::new(0.0, 0.0, constraints.maximum.width, constraints.maximum.height);
+        let frames = layout_stack(
+            direction,
+            children,
+            bounds,
+            gap,
+            StackAlignment::Start,
+            StackDistribution::Start,
+            context.theme,
+            context,
+        );
+        cross_size = children.iter().zip(frames)
+            .filter(|(child, _)| !matches!(child.kind, StackChildKind::Divider { .. }))
+            .map(|(_, frame)| frame.size.height)
+            .fold(0.0, f32::max);
+    }
+
     let measured = match direction {
         StackDirection::Horizontal => Size::new(main_size, cross_size),
 
@@ -852,7 +872,7 @@ pub(crate) fn layout_stack(
             .sum::<f32>();
 
         if total_shrink_weight > 0.0 {
-            for item in &mut items {
+            for (child, item) in children.iter().zip(&mut items) {
                 let weight = item.flex_shrink * item.main_size;
 
                 if weight <= 0.0 {
@@ -862,6 +882,10 @@ pub(crate) fn layout_stack(
                 let reduction = overflow * (weight / total_shrink_weight);
 
                 item.main_size = (item.main_size - reduction).max(0.0);
+                if matches!(direction, StackDirection::Horizontal) && item.cross_auto {
+                    let constrained = Constraints::loose(Size::new(item.main_size, available_cross));
+                    item.cross_size = finite_non_negative(child.measure(constrained, measure_context).height);
+                }
             }
         }
     }
