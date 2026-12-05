@@ -936,6 +936,28 @@ impl EventDispatcher {
 
         if let Some(requested) = context.take_keyboard_focus_request() {
             let target = requested.filter(|bounds| self.focus_order.contains(bounds));
+            // A keyboard navigation action that moves control focus takes over
+            // from pointer modality. Caret navigation and ordinary typing do not.
+            if target.is_some() && !self.focus_visible && matches!(
+                event,
+                PlatformEvent::ArrowLeft
+                    | PlatformEvent::ArrowRight
+                    | PlatformEvent::Home
+                    | PlatformEvent::End
+                    | PlatformEvent::KeyPressed {
+                        key: Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+                            | Key::Home | Key::End | Key::PageUp | Key::PageDown,
+                        ..
+                    }
+            ) {
+                self.focus_visible = true;
+                context.focus_visible = true;
+                result = result.merge(root.handle_event(
+                    bounds,
+                    &ViewEvent::FocusVisibilityChanged { visible: true },
+                    context,
+                ));
+            }
             self.focused_bounds = target;
             self.focused_identity = target.and_then(|b| {
                 self.focus_nodes
@@ -1446,12 +1468,17 @@ mod focus_modality_regressions {
     struct Probe {
         visible: Cell<bool>,
         consume_tab: bool,
+        navigate_to: Option<Rect>,
     }
     impl View for Probe {
         fn paint(&self, _: Rect, _: &mut crate::view::PaintContext<'_>) {}
-        fn handle_event(&self, _: Rect, e: &ViewEvent, _: &mut EventContext<'_>) -> EventResult {
+        fn handle_event(&self, _: Rect, e: &ViewEvent, context: &mut EventContext<'_>) -> EventResult {
             if let ViewEvent::FocusVisibilityChanged { visible } = e {
                 self.visible.set(*visible);
+            }
+            if matches!(e, ViewEvent::ArrowRight) && let Some(target) = self.navigate_to {
+                context.request_keyboard_focus(target);
+                return EventResult::Consumed;
             }
             if self.consume_tab && matches!(e, ViewEvent::KeyPressed { key: Key::Tab, .. }) {
                 EventResult::Consumed
@@ -1461,6 +1488,37 @@ mod focus_modality_regressions {
         }
     }
     #[test]
+    fn navigating_to_another_control_restores_keyboard_focus_visibility_after_clicking() {
+        let theme = crate::theme::Theme::LIGHT;
+        let mut text = crate::typography::TextMeasurer::new();
+        let mut cx = EventContext::new(&theme, &theme.typography, &mut text);
+        let bounds = Rect::new(0., 0., 300., 100.);
+        let first = Rect::new(10., 10., 90., 32.);
+        let second = Rect::new(110., 10., 90., 32.);
+        let node = |bounds| {
+            let mut node = crate::accessibility::AccessibilityNode::new(
+                crate::accessibility::AccessibilityRole::Button, bounds);
+            node.focusable = true;
+            node
+        };
+        let mut dispatcher = EventDispatcher::new();
+        let probe = Probe { visible: Cell::new(false), consume_tab: false, navigate_to: Some(second) };
+        dispatcher.dispatch(&probe, bounds, &PlatformEvent::Focused(true), &mut cx);
+        dispatcher.set_accessibility_nodes(&[node(first), node(second)]);
+        dispatcher.dispatch(&probe, bounds, &PlatformEvent::PointerMoved { x: 20., y: 20. }, &mut cx);
+        dispatcher.dispatch(&probe, bounds, &PlatformEvent::PointerButton {
+            button: PointerButton::Primary, state: ButtonState::Pressed,
+        }, &mut cx);
+        assert_eq!(dispatcher.focused_bounds, Some(first));
+        assert!(!probe.visible.get());
+
+        dispatcher.dispatch(&probe, bounds, &PlatformEvent::ArrowRight, &mut cx);
+        assert_eq!(dispatcher.focused_bounds, Some(second));
+        assert!(probe.visible.get());
+        assert!(cx.focus_visible());
+    }
+
+    #[test]
     fn typing_shortcuts_and_editor_tabs_do_not_show_unrelated_focus_rings() {
         let theme = crate::theme::Theme::LIGHT;
         let mut text = crate::typography::TextMeasurer::new();
@@ -1469,6 +1527,7 @@ mod focus_modality_regressions {
         let p = Probe {
             visible: Cell::new(false),
             consume_tab: true,
+            navigate_to: None,
         };
         let mut d = EventDispatcher::new();
         for (key, modifiers) in [
@@ -1491,6 +1550,7 @@ mod focus_modality_regressions {
         let p = Probe {
             visible: Cell::new(false),
             consume_tab: false,
+            navigate_to: None,
         };
         d.dispatch(
             &p,
