@@ -325,7 +325,10 @@ cargo_tests = ["components::navigation_split_view::tests::resizable_separator_su
 id = "data-table-column-layout"
 title = "Table headings and body share column geometry in both Material appearances and expose column headings"
 reference = "https://www.w3.org/WAI/ARIA/apg/patterns/table/"
-cargo_tests = ["components::data_table::tests::headings_share_column_bounds_with_body_in_both_material_appearances"]
+cargo_tests = [
+    "components::data_table::tests::headings_share_column_bounds_with_body_in_both_material_appearances",
+    "components::data_table::tests::enlarged_table_metrics_preserve_columns_and_fit_the_full_text_line",
+]
 
 [[rule]]
 id = "snackbar-status-and-action"

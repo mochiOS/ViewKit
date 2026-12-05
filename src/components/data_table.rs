@@ -3,11 +3,12 @@ use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Rect, Size};
 use crate::layout::{StackAlignment, StackGap, ViewExt};
 use crate::theme::Theme;
-use crate::typography::TextAlignment;
+use crate::typography::{TextAlignment, TextRole, Typography};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use super::text::{resolved_font_size, resolved_line_height};
 use super::{Divider, HStack, Padding, Surface, Text, TextTone, VStack};
 
 /// A visible column with an application-defined index and a relative width.
@@ -91,6 +92,14 @@ pub struct DataTable {
 }
 
 impl DataTable {
+    /// Height of a single-line label row using the active typography and control minimum.
+    /// Virtualized bodies use this for measuring, drawing, and navigating the same rows.
+    pub fn uniform_row_height(theme: &Theme, typography: &Typography, font_scale: f32) -> f32 {
+        text_line_height(typography, TextRole::Label, font_scale)
+            .max(theme.controls.small_height)
+            + theme.spacing.small * 2.0
+    }
+
     pub fn new(label: impl Into<String>, columns: DataTableColumns, rows: impl View + 'static) -> Self {
         let header = Surface::sidebar().content(DataTableHeader(columns));
         Self {
@@ -122,12 +131,22 @@ impl View for DataTable {
     }
 }
 
+fn text_line_height(typography: &Typography, role: TextRole, font_scale: f32) -> f32 {
+    let style = typography.style(role);
+    let font_size = resolved_font_size(style.size) * font_scale;
+    resolved_line_height(font_size, style.line_height * font_scale).ceil()
+}
+
 struct DataTableHeader(DataTableColumns);
 
 impl View for DataTableHeader {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         let theme = context.theme;
-        constraints.constrain(Size::new(constraints.maximum.width, theme.controls.small_height + theme.spacing.small))
+        let line_height = text_line_height(
+            context.typography, TextRole::Caption, context.text_measurer.font_scale(),
+        );
+        let height = line_height.max(theme.controls.small_height) + theme.spacing.small;
+        constraints.constrain(Size::new(constraints.maximum.width, height))
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
@@ -181,6 +200,55 @@ mod tests {
             let mut node = AccessibilityNode::new(AccessibilityRole::StaticText, bounds);
             node.label = Some(self.0.to_string());
             context.record_accessibility(node);
+        }
+    }
+
+    #[test]
+    fn enlarged_table_metrics_preserve_columns_and_fit_the_full_text_line() {
+        let columns = DataTableColumns::new([
+            DataTableColumn::new(2, "プロセス名", 4.0),
+            DataTableColumn::new(5, "処理件数", 1.0).alignment(TextAlignment::End),
+        ]);
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let mut text = TextMeasurer::new();
+            let max_width = 620.0;
+            let loose = Constraints::loose(Size::new(max_width, f32::INFINITY));
+            let header = DataTableHeader(columns.clone());
+            let before_header = header.measure(loose, &mut MeasureContext {
+                theme: &theme, typography: &theme.typography, text_measurer: &mut text,
+            });
+            let before_row = DataTable::uniform_row_height(&theme, &theme.typography, 1.0);
+            assert_eq!(before_header.height, theme.controls.small_height + theme.spacing.small);
+            assert_eq!(before_row, theme.controls.small_height + theme.spacing.small * 2.0);
+            let scale = 24.0 / 13.0;
+            text.set_font_scale(scale);
+            let mut measure = MeasureContext {
+                theme: &theme, typography: &theme.typography, text_measurer: &mut text,
+            };
+            let measured_header = header.measure(loose, &mut measure);
+            let row_height = DataTable::uniform_row_height(&theme, &theme.typography, scale);
+            assert!(row_height > before_row);
+            assert!(measured_header.height > before_header.height);
+            let label = Text::label("I/O 待ち");
+            assert!(row_height >= label.measure(loose, &mut measure).height + theme.spacing.small * 2.0);
+            let body = columns.row(max_width, &theme, |index, _| Box::new(BodyCell(index)));
+            let mut nodes = Vec::new();
+            let mut display = DisplayList::new();
+            let header_bounds = Rect::new(0.0, 0.0, max_width, measured_header.height);
+            let body_bounds = Rect::new(0.0, measured_header.height, max_width, row_height);
+            let mut paint = PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                .with_accessibility_nodes(&mut nodes);
+            header.paint(header_bounds, &mut paint);
+            body.paint(body_bounds, &mut paint);
+            for (header, row) in [(0, "2"), (1, "5")] {
+                let heading = nodes.iter().filter(|node| node.role == AccessibilityRole::TableColumnHeader)
+                    .nth(header).unwrap();
+                let cell = nodes.iter().find(|node| node.label.as_deref() == Some(row)).unwrap();
+                assert_eq!(heading.bounds.origin.x, cell.bounds.origin.x);
+                assert_eq!(heading.bounds.size.width, cell.bounds.size.width);
+                assert!(heading.bounds.size.height >= theme.typography.caption.line_height * scale);
+                assert!(heading.bounds.origin.y + heading.bounds.size.height <= body_bounds.origin.y);
+            }
         }
     }
 
