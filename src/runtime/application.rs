@@ -13,7 +13,8 @@ use crate::app::{App, ViewContext, WindowId};
 use crate::appearance::AppearanceSettings;
 use crate::command::CommandStatus;
 use crate::components::{
-    BorderStyle, Button, ButtonStyle, Dialog, HStack, Icon, Rectangle, RectangleColor, Spacer,
+    BorderStyle, Button, ButtonSize, ButtonStyle, Dialog, HStack, Icon, Padding, Rectangle,
+    RectangleColor, Scroll,
     SymbolName, Text, VStack,
 };
 use crate::draw_command::{DisplayList, DrawCommand};
@@ -276,6 +277,7 @@ fn runtime_alert_view(
             };
             row.child(
                 Button::new(action.label.as_str())
+                    .size(ButtonSize::Medium)
                     .style(style)
                     .on_click(move || selection.set(Some(index))),
             )
@@ -297,17 +299,25 @@ fn runtime_alert_view(
         .child(
             HStack::new()
                 .gap(StackGap::Large)
-                .alignment(StackAlignment::Start)
+                .alignment(StackAlignment::Stretch)
                 .child(
                     Icon::new(symbol)
                         .size(42.0)
                         .color(Theme::current().colors.destructive)
                         .frame(42.0, 42.0),
                 )
-                .child(text_column.layout().flex_grow(1.0)),
+                .child(
+                    Scroll::vertical(
+                        Padding::only(0.0, Theme::current().spacing.small, 0.0, 0.0)
+                            .content(text_column),
+                    )
+                    .layout()
+                    .flex_grow(1.0),
+                )
+                .layout()
+                .flex_grow(1.0),
         )
-        .child(Spacer::new())
-        .child(button_row);
+        .child(button_row.layout().flex_shrink(0.0));
 
     let dismiss_selection = selected_action;
     Box::new(
@@ -2214,6 +2224,82 @@ mod tests {
         let _ = runtime.take_window_commands();
         assert!(saved.get());
         reset_exit_request();
+    }
+
+    #[test]
+    fn long_document_confirmation_scrolls_without_moving_actions() {
+        use crate::accessibility::AccessibilityRole;
+
+        let actions = ["キャンセル", "保存しない", "保存"].map(|label| RuntimeDialogAction {
+            label: label.to_owned(),
+            prominent: label == "保存",
+            callback: None,
+        });
+        let message = format!(
+            "「{}」の変更は、保存しないと失われます。",
+            "設計とアクセシビリティの検証".repeat(12)
+        );
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            for (width, scale) in [(560.0, 1.0), (560.0, 24.0 / 13.0), (420.0, 24.0 / 13.0)] {
+                let bounds = Rect::new(0.0, 0.0, width, 220.0);
+                let view = runtime_alert_view(
+                    "変更を保存しますか？",
+                    &message,
+                    SymbolName::Warning,
+                    &actions,
+                    Rc::new(Cell::new(None)),
+                    0,
+                );
+                let mut measurer = TextMeasurer::new();
+                measurer.set_font_scale(scale);
+                let paint = |measurer: &mut TextMeasurer| {
+                    let mut display = DisplayList::new();
+                    let mut nodes = Vec::new();
+                    let mut context =
+                        PaintContext::new(&mut display, &theme, &theme.typography, measurer)
+                            .with_viewport_bounds(bounds)
+                            .with_accessibility_nodes(&mut nodes);
+                    view.paint(bounds, &mut context);
+                    let message_bounds = display.commands().iter().find_map(|command| match command {
+                        DrawCommand::DrawText { command } if command.text == message => {
+                            Some(command.bounds)
+                        }
+                        _ => None,
+                    }).expect("the unsaved message was laid out");
+                    let buttons: Vec<_> = nodes.iter()
+                        .filter(|node| node.role == AccessibilityRole::Button)
+                        .map(|node| (node.label.clone().expect("button label"), node.bounds))
+                        .collect();
+                    (message_bounds, buttons)
+                };
+                let (top, initial_actions) = paint(&mut measurer);
+                assert_eq!(initial_actions.len(), actions.len());
+                for (label, rect) in &initial_actions {
+                    let full_height = crate::components::ButtonSize::Small.height(&theme);
+                    assert!(rect.size.height >= full_height, "{label}: {rect:?}");
+                    assert!(rect.origin.x >= bounds.origin.x && rect.origin.y >= bounds.origin.y
+                        && rect.origin.x + rect.size.width <= bounds.size.width + 0.01
+                        && rect.origin.y + rect.size.height <= bounds.size.height + 0.01,
+                        "{label} clipped: {rect:?}");
+                }
+
+                let mut context = EventContext::new(&theme, &theme.typography, &mut measurer);
+                assert_eq!(
+                    view.handle_event(
+                        bounds,
+                        &crate::event::ViewEvent::KeyPressed {
+                            key: Key::End,
+                            modifiers: Default::default(),
+                        },
+                        &mut context
+                    ),
+                    crate::event::EventResult::Consumed
+                );
+                let (end, scrolled_actions) = paint(&mut measurer);
+                assert!(end.origin.y < top.origin.y, "the message must scroll");
+                assert_eq!(scrolled_actions, initial_actions, "actions must stay in place");
+            }
+        }
     }
 
     #[test]
