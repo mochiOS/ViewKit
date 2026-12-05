@@ -995,17 +995,12 @@ impl Slider {
             .step
             .unwrap_or_else(|| ((self.maximum - self.minimum) / 100.0).max(f32::EPSILON));
         let current = self.current_value();
-        let value = if direction < 0.0 && current == self.maximum && self.step.is_some() {
-            // The maximum is also selectable when there is a partial final step.
-            let last_step = (((self.maximum - self.minimum) / increment).ceil() - 1.0).max(0.0);
-            let previous = self.minimum + last_step * increment;
-            if values_equal(previous, self.maximum) {
-                previous - increment
-            } else {
-                previous
-            }
+        let value = if direction < 0.0 {
+            previous_slider_value(
+                current, self.minimum, self.maximum, increment, self.step.is_some(),
+            )
         } else {
-            current + increment * direction
+            current + increment
         };
         self.select_from_keyboard(value, bounds, context)
     }
@@ -1025,7 +1020,28 @@ impl Slider {
             self.value.commit();
             context.request_redraw_in(bounds.expanded(16.0));
         }
+        context.request_keyboard_focus_by_identity(self.interaction.identity);
         EventResult::Consumed
+    }
+}
+
+pub(super) fn previous_slider_value(
+    current: f32,
+    minimum: f32,
+    maximum: f32,
+    increment: f32,
+    discrete: bool,
+) -> f32 {
+    if !discrete || current != maximum {
+        return current - increment;
+    }
+    // The final interval can be shorter than an ordinary step.
+    let last_step = (((maximum - minimum) / increment).ceil() - 1.0).max(0.0);
+    let previous = minimum + last_step * increment;
+    if values_equal(previous, maximum) {
+        previous - increment
+    } else {
+        previous
     }
 }
 

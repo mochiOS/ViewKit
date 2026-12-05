@@ -75,6 +75,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "range-slider-keyboard"
+title = "Each range handle is reachable and adjustable, including at coincident values"
+reference = "https://www.w3.org/WAI/ARIA/apg/patterns/slider-multithumb/"
+cargo_tests = [
+    "components::range_slider::tests::coincident_thumbs_are_distinct_native_tab_stops_with_live_numeric_limits",
+    "components::range_slider::tests::pointer_can_move_either_thumb_outward_from_an_equal_range",
+]
+
+[[rule]]
 id = "reduced-motion"
 title = "Reduced motion completes transitions without discarding input"
 reference = "https://m3.material.io/styles/motion/overview"
