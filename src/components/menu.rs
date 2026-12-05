@@ -67,6 +67,11 @@ pub struct MenuItem {
 
 impl MenuItem {
     pub fn new(label: impl Into<String>) -> Self {
+        Self::with_interaction(label, ButtonInteractionState::new())
+    }
+
+    /// Reuses the item's focus and pointer state across view rebuilds.
+    pub fn with_interaction(label: impl Into<String>, interaction: ButtonInteractionState) -> Self {
         Self {
             compact: false,
             label: label.into(),
@@ -75,7 +80,7 @@ impl MenuItem {
             enabled: true,
             danger: false,
 
-            interaction: ButtonInteractionState::new(),
+            interaction,
             on_select: None,
         }
     }
