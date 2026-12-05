@@ -66,6 +66,17 @@ cargo install --force cbindgen
 ./scripts/generate.sh
 ```
 
+### Native resize diagnostics
+
+Set `VIEWKIT_RENDERER_DIAGNOSTICS` in the environment of a mochiOS application to capture its
+frame timing in the local debug log. Each submitted resize reports the final
+coalesced size and renderer mode. It records elapsed guest ticks for the event
+queue, buffer creation, layout and frame submission. Draw, render, attach
+and commit counters divide the submission work further. The capture includes
+numeric timing and geometry. Measure actual screen presentation separately on
+the same run to account for compositor and display latency. Normal launches
+keep these diagnostics disabled.
+
 ### Design and symbol providers
 
 The system appearance selects a `DesignSystem` before constructing a native

@@ -166,7 +166,6 @@ const CURSOR_WIDTH: u32 = 16;
 const CURSOR_HEIGHT: u32 = 27;
 const CURSOR_HOTSPOT_X: f32 = 1.0;
 const CURSOR_HOTSPOT_Y: f32 = 1.0;
-const PERF_LOG_ENABLED: bool = false;
 const METRICS_INTERVAL_TICKS: u64 = 500;
 const SLOW_FRAME_THRESHOLD_TICKS: u64 = 16;
 const INITIAL_FRAME_LOGS: u64 = 8;
@@ -359,6 +358,7 @@ where
     swash_cache: SwashCache,
     text_layout_cache: HashMap<TextLayoutKey, Buffer>,
     metrics: BackendMetrics,
+    renderer_diagnostics: bool,
 }
 
 struct MochiWindowState {
@@ -381,7 +381,7 @@ struct MochiWindowState {
     cursor_dirty: Option<Rect>,
     clear_color: Color,
     pending_pointer_motion: PendingPointerMotion,
-    pending_resize: Option<(u32, u32)>,
+    pending_resize: Option<PendingResize>,
     close_accepted: bool,
     protected: Option<crate::platform::ProtectedPresentation>,
     protected_failed: bool,
@@ -414,6 +414,18 @@ fn bind_protected(
     ))
     .map(|_| ())
     .map_err(|error| error.at("protected presentation binding"))
+}
+
+struct PendingResize {
+    width: u32,
+    height: u32,
+    received_at: Option<u64>,
+}
+
+struct ResizeTiming {
+    received_at: u64,
+    resize_started_at: u64,
+    buffer_ready_at: u64,
 }
 
 #[derive(Default)]
@@ -452,6 +464,7 @@ where
             swash_cache: SwashCache::new(),
             text_layout_cache: HashMap::new(),
             metrics: BackendMetrics::default(),
+            renderer_diagnostics: std::env::var_os("VIEWKIT_RENDERER_DIAGNOSTICS").is_some(),
         }
     }
 
@@ -674,9 +687,15 @@ where
                 }
                 // The last configure in a batch can return to the current size.
                 // Keep the shared buffer and layout when the client size is unchanged.
-                if let Some((width, height)) = state.pending_resize.take()
+                let mut resize_timing = None;
+                if let Some(PendingResize {
+                    width,
+                    height,
+                    received_at,
+                }) = state.pending_resize.take()
                     && (width, height) != (state.window.width(), state.window.height())
                 {
+                    let resize_started_at = received_at.map(|_| perf_tick());
                     let viewport =
                         scaled_viewport(width, height, self.app.interface_scale_factor());
                     state.window.set_viewport(viewport);
@@ -687,6 +706,13 @@ where
                     };
                     state.pixmap = None;
                     state.clip_masks.clear();
+                    resize_timing = received_at.zip(resize_started_at).map(
+                        |(received_at, resize_started_at)| ResizeTiming {
+                            received_at,
+                            resize_started_at,
+                            buffer_ready_at: perf_tick(),
+                        },
+                    );
                     self.app
                         .handle_event(PlatformEvent::Resized { viewport }, &state.window);
                     state.window.request_redraw();
@@ -869,6 +895,26 @@ where
                     self.metrics.commit_cycles =
                         self.metrics.commit_cycles.saturating_add(commit_cycles);
                     self.metrics.full_frames = self.metrics.full_frames.saturating_add(1);
+                    if let Some(timing) = resize_timing {
+                        let submitted_at = perf_tick();
+                        perf_log(&format!(
+                            "viewkit/mochios resize size={}x{} gpu={} recv_tick={} queue_ticks={} buffer_ticks={} layout_ticks={} frame_ticks={} draw={}cy render={}cy attach={}cy commit={}cy\n",
+                            state.window.width(),
+                            state.window.height(),
+                            state.gpu_enabled,
+                            timing.received_at,
+                            timing.resize_started_at.saturating_sub(timing.received_at),
+                            timing
+                                .buffer_ready_at
+                                .saturating_sub(timing.resize_started_at),
+                            frame_tick_start.saturating_sub(timing.buffer_ready_at),
+                            submitted_at.saturating_sub(frame_tick_start),
+                            draw_cycles,
+                            render_cycles,
+                            attach_cycles,
+                            commit_cycles,
+                        ));
+                    }
                     self.report_frame_timing(
                         "full",
                         perf_counter_elapsed(frame_start),
@@ -1202,7 +1248,7 @@ where
     }
 
     fn report_metrics_if_due(&mut self) {
-        if !PERF_LOG_ENABLED {
+        if !self.renderer_diagnostics {
             return;
         }
         let now = perf_tick();
@@ -1250,7 +1296,7 @@ where
         commit_cycles: u64,
         dirty_bounds: Rect,
     ) {
-        if !PERF_LOG_ENABLED {
+        if !self.renderer_diagnostics {
             return;
         }
         let force_initial = self.metrics.frame_logs_emitted < INITIAL_FRAME_LOGS;
@@ -1284,7 +1330,7 @@ where
     }
 
     fn log_backend_started(&self, state: &MochiWindowState, size: (u32, u32)) {
-        if !PERF_LOG_ENABLED {
+        if !self.renderer_diagnostics {
             return;
         }
         let mut line = String::new();
@@ -1493,7 +1539,11 @@ where
                 let height =
                     u32::try_from(b).map_err(|_| MochiOsBackendError::InvalidWindowSize)?;
                 checked_surface_size(Size::new(width as f32, height as f32))?;
-                state.pending_resize = Some((width, height));
+                state.pending_resize = Some(PendingResize {
+                    width,
+                    height,
+                    received_at: self.renderer_diagnostics.then(perf_tick),
+                });
             }
             EVENT_CONTEXT_MENU_RESULT => {
                 let status = unsafe { read_u32_raw(event.as_ptr(), 4) };
