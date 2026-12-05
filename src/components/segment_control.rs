@@ -275,9 +275,17 @@ impl SegmentedControl {
             context.display_list.push(DrawCommand::FillRoundedCornersRect {
                 rect: frame, radii, color: background,
             });
-            if enabled && item.interaction.is_focus_visible() {
+            let focused = enabled && item.interaction.is_focus_visible();
+            let resting_outline = enabled && context.theme.show_button_boundaries;
+            if focused || resting_outline {
+                let (color, width) = if focused {
+                    (tokens.focus_ring, tokens.focus_ring_width)
+                } else {
+                    let color = context.theme.colors.text_secondary.contrasting_outline_on(background);
+                    (color, 2.0)
+                };
                 context.display_list.push(DrawCommand::StrokeInsideRoundedCornersRect {
-                    rect: frame, radii, color: tokens.focus_ring, width: tokens.focus_ring_width,
+                    rect: frame, radii, color, width,
                 });
             }
             self.item_button(item, context.theme).paint(target, context);
@@ -735,6 +743,45 @@ mod tests {
         assert_eq!(*middle_radii, [middle.size.height / 2.0; 4]);
         assert_eq!(*middle_color, theme.segmented_control.indicator_background);
         assert_eq!(list.commands().iter().filter(|command| matches!(command, DrawCommand::DrawSvg { .. })).count(), 1);
+    }
+
+    #[test]
+    fn connected_segments_have_contrasting_boundaries_at_rest_when_requested() {
+        let selection = State::new(1);
+        let view = SegmentedControl::new(selection.binding())
+            .item(0, "Light")
+            .item(1, "Dark")
+            .disabled_item(2, "System");
+        let bounds = Rect::new(0.0, 0.0, 300.0, 36.0);
+        let mut text = TextMeasurer::new();
+
+        for mut theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let mut list = DisplayList::new();
+            view.paint(bounds, &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text));
+            assert!(!list.commands().iter().any(|command| {
+                matches!(command, DrawCommand::StrokeInsideRoundedCornersRect { .. })
+            }));
+
+            theme.show_button_boundaries = true;
+            let mut list = DisplayList::new();
+            view.paint(bounds, &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text));
+            let strokes: Vec<_> = list.commands().iter().filter_map(|command| match command {
+                DrawCommand::StrokeInsideRoundedCornersRect { rect, radii, color, width } => {
+                    Some((rect, radii, color, width))
+                }
+                _ => None,
+            }).collect();
+            assert_eq!(strokes.len(), 2);
+            let fills: Vec<_> = list.commands().iter().filter_map(|command| match command {
+                DrawCommand::FillRoundedCornersRect { rect, radii, color } => Some((rect, radii, color)),
+                _ => None,
+            }).collect();
+            assert_eq!(fills.len(), 3);
+            for ((rect, radii, color), (stroke_rect, stroke_radii, stroke_color, width)) in fills.into_iter().zip(strokes) {
+                assert_eq!((stroke_rect, stroke_radii, *width), (rect, radii, 2.0));
+                assert!(stroke_color.contrast_ratio(*color) >= 3.0);
+            }
+        }
     }
 
     #[test]
