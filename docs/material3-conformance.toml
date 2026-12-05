@@ -329,6 +329,14 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "settings-text-reflow"
+title = "Settings descriptions and controls remain usable at the largest system text size"
+reference = "https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html"
+cargo_tests = [
+    "components::settings::tests::large_material_settings_labels_reflow_without_obscuring_the_control",
+]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"

@@ -391,9 +391,8 @@ impl SettingsRow {
         }
     }
 
-    /// Uses native control typography and vertically centered labels. On narrow
-    /// windows the control moves below the label, aligned to its leading edge,
-    /// instead of crushing its text. Read-only rows retain compact text height.
+    /// Uses native control typography and vertically centered labels.
+    /// Read-only rows retain compact text height.
     pub fn compact(mut self) -> Self {
         self.compact = true;
         self
@@ -428,22 +427,36 @@ impl SettingsRow {
         labels
     }
 
-    fn compact_layout(&self, width: f32, context: &mut MeasureContext<'_>) -> (Size, Rect, Rect) {
+    fn row_layout(&self, width: f32, context: &mut MeasureContext<'_>) -> (Size, Rect, Rect) {
         let width = if width.is_finite() {
             width.max(0.0)
         } else {
             context.theme.layout.form_width
         };
-        let padding = context.theme.spacing.small;
-        let gap = context.theme.spacing.large;
-        let control = self
-            .control
-            .measure(Constraints::loose(Size::new(width, f32::INFINITY)), context);
-        let stacked = width < control.width + context.theme.layout.compact_form_control_width + gap;
-        let label_width = if stacked {
-            width
+        let inset = if self.compact {
+            0.0
         } else {
-            (width - control.width - gap).max(0.0)
+            context.theme.spacing.small.min(width)
+        };
+        let padding = if self.compact {
+            context.theme.spacing.small
+        } else {
+            context.theme.spacing.medium / 2.0
+        };
+        let content_width = width - inset;
+        let control = self.control.measure(
+            Constraints::loose(Size::new(content_width, f32::INFINITY)),
+            context,
+        );
+        let available_for_labels =
+            (content_width - control.width - context.theme.spacing.large).max(0.0);
+        let preferred_label_width = context.theme.layout.compact_form_control_width
+            * context.text_measurer.font_scale().max(1.0);
+        let stacked = available_for_labels < preferred_label_width;
+        let label_width = if stacked {
+            content_width
+        } else {
+            available_for_labels
         };
         let labels = self.labels().measure(
             Constraints::loose(Size::new(label_width, f32::INFINITY)),
@@ -452,116 +465,66 @@ impl SettingsRow {
         if stacked {
             let control_y = padding + labels.height + padding;
             let height = control_y + control.height + padding;
-            (
+            return (
                 Size::new(width, height),
-                Rect::new(0.0, padding, width, labels.height),
-                Rect::new(0.0, control_y, control.width, control.height),
-            )
-        } else {
-            let height = (labels.height.max(control.height) + padding * 2.0).max(
+                Rect::new(inset, padding, label_width, labels.height),
+                Rect::new(inset, control_y, control.width, control.height),
+            );
+        }
+
+        let natural_height = labels.height.max(control.height) + padding * 2.0;
+        let height = if self.compact {
+            natural_height.max(
                 crate::theme::RowDensity::Compact
                     .minimum_height(context.theme.layout.list_row_height),
-            );
-            (
-                Size::new(width, height),
-                Rect::new(
-                    0.0,
-                    (height - labels.height) / 2.0,
-                    label_width,
-                    labels.height,
-                ),
-                Rect::new(
-                    width - control.width,
-                    (height - control.height) / 2.0,
-                    control.width,
-                    control.height,
-                ),
             )
-        }
+        } else {
+            natural_height
+        };
+        let label_y = if self.compact {
+            (height - labels.height) / 2.0
+        } else {
+            0.0
+        };
+        (
+            Size::new(width, height),
+            Rect::new(inset, label_y, label_width, labels.height),
+            Rect::new(
+                width - control.width,
+                (height - control.height) / 2.0,
+                control.width,
+                control.height,
+            ),
+        )
     }
 
-    fn compact_regions(&self, bounds: Rect, context: &mut MeasureContext<'_>) -> (Rect, Rect) {
-        let (_, mut labels, mut control) = self.compact_layout(bounds.size.width, context);
-        for rect in [&mut labels, &mut control] {
-            rect.origin.x += bounds.origin.x;
-            rect.origin.y += bounds.origin.y;
+    fn regions(&self, bounds: Rect, context: &mut MeasureContext<'_>) -> (Rect, Rect) {
+        let (_, mut labels, mut control) = self.row_layout(bounds.size.width, context);
+        for region in [&mut labels, &mut control] {
+            region.size.height = region
+                .size
+                .height
+                .min((bounds.size.height - region.origin.y).max(0.0));
+            region.origin.x += bounds.origin.x;
+            region.origin.y += bounds.origin.y;
         }
-        (labels, control)
-    }
-
-    fn layout(
-        &self,
-        bounds: Rect,
-        control_size: Size,
-        horizontal_padding: f32,
-        gap: f32,
-    ) -> (Rect, Rect) {
-        let control_width = control_size.width.min(bounds.size.width).max(0.0);
-        let control_height = control_size.height.min(bounds.size.height).max(0.0);
-        let control = Rect::new(
-            bounds.origin.x + bounds.size.width - control_width,
-            bounds.origin.y + (bounds.size.height - control_height).max(0.0) / 2.0,
-            control_width,
-            control_height,
-        );
-        let labels = Rect::new(
-            bounds.origin.x + horizontal_padding,
-            bounds.origin.y,
-            (control.origin.x - gap - bounds.origin.x - horizontal_padding).max(0.0),
-            bounds.size.height,
-        );
         (labels, control)
     }
 }
 
 impl View for SettingsRow {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
-        if self.compact {
-            return constraints
-                .constrain(self.compact_layout(constraints.maximum.width, context).0);
-        }
-        let control = self.control.measure(constraints, context);
-        let labels = self.labels().measure(
-            Constraints::loose(Size::new(
-                (constraints.maximum.width - control.width - context.theme.spacing.large).max(0.0),
-                constraints.maximum.height,
-            )),
-            context,
-        );
-        constraints.constrain(Size::new(
-            constraints.maximum.width,
-            labels.height.max(control.height) + context.theme.spacing.medium,
-        ))
+        constraints.constrain(self.row_layout(constraints.maximum.width, context).0)
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
-        if self.compact {
-            let (labels, control) = self.compact_regions(
-                bounds,
-                &mut MeasureContext {
-                    theme: context.theme,
-                    typography: context.typography,
-                    text_measurer: &mut *context.text_measurer,
-                },
-            );
-            self.labels().paint(labels, context);
-            self.control.paint(control, context);
-            return;
-        }
-        let control_size = {
-            let mut measure = MeasureContext {
+        let (labels, control) = self.regions(
+            bounds,
+            &mut MeasureContext {
                 theme: context.theme,
                 typography: context.typography,
                 text_measurer: &mut *context.text_measurer,
-            };
-            self.control
-                .measure(Constraints::loose(bounds.size), &mut measure)
-        };
-        let (labels, control) = self.layout(
-            bounds,
-            control_size,
-            context.theme.spacing.small,
-            context.theme.spacing.large,
+            },
         );
         self.labels().paint(labels, context);
         self.control.paint(control, context);
@@ -573,31 +536,13 @@ impl View for SettingsRow {
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
-        if self.compact {
-            let (_, control) = self.compact_regions(
-                bounds,
-                &mut MeasureContext {
-                    theme: context.theme,
-                    typography: context.typography,
-                    text_measurer: &mut *context.text_measurer,
-                },
-            );
-            return self.control.handle_event(control, event, context);
-        }
-        let control_size = {
-            let mut measure = MeasureContext {
+        let (_, control) = self.regions(
+            bounds,
+            &mut MeasureContext {
                 theme: context.theme,
                 typography: context.typography,
                 text_measurer: &mut *context.text_measurer,
-            };
-            self.control
-                .measure(Constraints::loose(bounds.size), &mut measure)
-        };
-        let (_, control) = self.layout(
-            bounds,
-            control_size,
-            context.theme.spacing.small,
-            context.theme.spacing.large,
+            },
         );
         self.control.handle_event(control, event, context)
     }
@@ -663,7 +608,7 @@ mod tests {
                 typography: &Typography::DEFAULT,
                 text_measurer: &mut measurer,
             };
-            let (size, labels, control) = row.compact_layout(width, &mut measure);
+            let (size, labels, control) = row.row_layout(width, &mut measure);
             assert!(
                 labels.origin.x + labels.size.width <= control.origin.x
                     || labels.origin.y + labels.size.height <= control.origin.y
@@ -697,6 +642,99 @@ mod tests {
                 &mut context,
             );
             assert_eq!(calls.get(), 1, "control at width {width}");
+        }
+    }
+
+    #[test]
+    fn large_material_settings_labels_reflow_without_obscuring_the_control() {
+        use crate::components::Button;
+        use crate::geometry::Point;
+        use crate::platform::PointerButton;
+
+        for (theme, title, description) in [
+            (
+                Theme::MATERIAL_LIGHT,
+                "Show borders around window buttons",
+                "Keep minimize, maximize, and close controls visible when the pointer moves away.",
+            ),
+            (
+                Theme::MATERIAL_DARK,
+                "ウィンドウボタンの枠線を表示する",
+                "ポインターを離しても最小化、最大化、閉じるボタンを見分けられます。",
+            ),
+        ] {
+            for compact in [false, true] {
+                let calls = Rc::new(Cell::new(0));
+                let click = calls.clone();
+                let row = SettingsRow::new(
+                    title,
+                    Button::new("On")
+                        .on_click(move || click.set(click.get() + 1))
+                        .frame(152.0, 48.0),
+                )
+                .description(description);
+                let row = if compact { row.compact() } else { row };
+                let mut text = TextMeasurer::new();
+                let middle_width = 152.0
+                    + theme.spacing.small
+                    + theme.spacing.large
+                    + theme.layout.compact_form_control_width * 1.3;
+                let (normal_size, normal_labels, normal_control) = row.row_layout(
+                    middle_width,
+                    &mut MeasureContext {
+                        theme: &theme,
+                        typography: &theme.typography,
+                        text_measurer: &mut text,
+                    },
+                );
+                assert!(
+                    normal_labels.origin.x + normal_labels.size.width <= normal_control.origin.x
+                );
+                text.set_font_scale(24.0 / 13.0);
+                for (width, stacked) in [(180.0, true), (middle_width, true), (900.0, false)] {
+                    let (size, labels, control) = row.row_layout(
+                        width,
+                        &mut MeasureContext {
+                            theme: &theme,
+                            typography: &theme.typography,
+                            text_measurer: &mut text,
+                        },
+                    );
+                    if stacked {
+                        assert_eq!(labels.origin.x, control.origin.x);
+                        assert!(labels.origin.y + labels.size.height < control.origin.y);
+                        assert!(size.height > normal_size.height);
+                    } else {
+                        assert!(labels.origin.x + labels.size.width < control.origin.x);
+                    }
+                    assert!(control.origin.x + control.size.width <= width);
+                    assert!(control.origin.y + control.size.height <= size.height);
+                    let bounds = Rect::new(7.0, 11.0, width, size.height);
+                    let position = Point::new(
+                        bounds.origin.x + control.origin.x + control.size.width / 2.0,
+                        bounds.origin.y + control.origin.y + control.size.height / 2.0,
+                    );
+                    let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+                    let previous_calls = calls.get();
+                    row.handle_event(
+                        bounds,
+                        &ViewEvent::PointerPressed {
+                            position,
+                            button: PointerButton::Primary,
+                        },
+                        &mut context,
+                    );
+                    row.handle_event(
+                        bounds,
+                        &ViewEvent::PointerReleased {
+                            position,
+                            button: PointerButton::Primary,
+                        },
+                        &mut context,
+                    );
+                    assert_eq!(calls.get(), previous_calls + 1);
+                }
+            }
         }
     }
 
