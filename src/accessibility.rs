@@ -113,3 +113,114 @@ impl Default for AccessibilityIdentity {
         next_interaction_identity()
     }
 }
+
+#[cfg(any(test, target_os = "mochios"))]
+pub(crate) fn native_focus<'a>(
+    nodes: &[AccessibilityNode],
+    label_bytes: &'a mut [u8; mochios_viewkit_gpu_protocol::accessibility_focus::LABEL_LIMIT],
+) -> Option<mochios_viewkit_gpu_protocol::accessibility_focus::Focus<'a>> {
+    use mochios_viewkit_gpu_protocol::accessibility_focus as wire;
+
+    let scope = nodes
+        .iter()
+        .rposition(|node| node.focus_scope)
+        .map_or(0, |index| index + 1);
+    let node = nodes[scope..]
+        .iter()
+        .find(|node| node.focused && node.focusable && node.enabled && !node.bounds.is_empty())?;
+    let role = match node.role {
+        AccessibilityRole::Button => wire::Role::Button,
+        AccessibilityRole::Checkbox => wire::Role::Checkbox,
+        AccessibilityRole::ComboBox => wire::Role::ComboBox,
+        AccessibilityRole::MenuItem => wire::Role::MenuItem,
+        AccessibilityRole::ListItem => wire::Role::ListItem,
+        AccessibilityRole::RadioButton => wire::Role::RadioButton,
+        AccessibilityRole::Slider => wire::Role::Slider,
+        AccessibilityRole::Switch => wire::Role::Switch,
+        AccessibilityRole::Tab => wire::Role::Tab,
+        AccessibilityRole::TextField => wire::Role::TextField,
+        AccessibilityRole::SpinButton => wire::Role::SpinButton,
+        AccessibilityRole::TreeItem => wire::Role::TreeItem,
+        _ => wire::Role::Control,
+    };
+    let mut flags = wire::ENABLED
+        | u8::from(node.selected) * wire::SELECTED
+        | u8::from(node.invalid) * wire::INVALID;
+    if let Some(checked) = node.checked {
+        flags |= wire::CHECKABLE | u8::from(checked) * wire::CHECKED;
+    }
+    if let Some(expanded) = node.tree_item.and_then(|item| item.expanded) {
+        flags |= wire::EXPANDABLE | u8::from(expanded) * wire::EXPANDED;
+    }
+
+    // Only the control's label is public. An editor's value can contain text
+    // that belongs to the user, including values that are not visibly masked.
+    let mut used = 0;
+    let mut encoded = [0; 4];
+    for ch in node.label.as_deref().unwrap_or("").trim().chars() {
+        let ch = if ch.is_control() { ' ' } else { ch };
+        let scalar = ch.encode_utf8(&mut encoded).as_bytes();
+        if used + scalar.len() > label_bytes.len() {
+            break;
+        }
+        label_bytes[used..used + scalar.len()].copy_from_slice(scalar);
+        used += scalar.len();
+    }
+    let label = core::str::from_utf8(&label_bytes[..used]).ok()?.trim();
+    Some(wire::Focus { role, flags, label })
+}
+
+#[cfg(test)]
+mod native_focus_tests {
+    use super::*;
+    use mochios_viewkit_gpu_protocol::accessibility_focus as wire;
+
+    fn node(role: AccessibilityRole, label: &str) -> AccessibilityNode {
+        let mut node = AccessibilityNode::new(role, Rect::new(0.0, 0.0, 40.0, 40.0));
+        node.focusable = true;
+        node.focused = true;
+        node.label = Some(label.into());
+        node
+    }
+
+    #[test]
+    fn native_focus_reports_the_active_scope_and_never_exports_the_editor_value() {
+        let background = node(AccessibilityRole::Button, "Open file");
+        let mut dialog = AccessibilityNode::new(AccessibilityRole::Dialog, background.bounds);
+        dialog.focus_scope = true;
+        let mut field = node(AccessibilityRole::TextField, "ファイル名\n検索");
+        field.value = Some("private notes".into());
+        field.invalid = true;
+        let mut label = [0; wire::LABEL_LIMIT];
+        let focus = native_focus(&[background.clone(), dialog.clone(), field], &mut label).unwrap();
+        assert_eq!(focus.role, wire::Role::TextField);
+        assert_eq!(focus.label, "ファイル名 検索");
+        assert_eq!(focus.flags, wire::ENABLED | wire::INVALID);
+        let encoded = wire::Packet::publish(1, Some(focus)).unwrap();
+        assert!(
+            !encoded
+                .as_bytes()
+                .windows(b"private notes".len())
+                .any(|part| part == b"private notes")
+        );
+        assert!(native_focus(&[background, dialog], &mut label).is_none());
+    }
+
+    #[test]
+    fn native_focus_preserves_complete_characters_and_tree_selection() {
+        let long = "検".repeat(wire::LABEL_LIMIT);
+        let mut item = node(AccessibilityRole::TreeItem, &long);
+        item.selected = true;
+        item.tree_item = Some(TreeItemSemantics {
+            level: 2,
+            expanded: Some(true),
+        });
+        let mut label = [0; wire::LABEL_LIMIT];
+        let focus = native_focus(&[item], &mut label).unwrap();
+        assert_eq!(focus.label.chars().count(), wire::LABEL_LIMIT / "検".len());
+        assert_eq!(
+            focus.flags,
+            wire::ENABLED | wire::SELECTED | wire::EXPANDABLE | wire::EXPANDED
+        );
+    }
+}

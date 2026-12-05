@@ -1,4 +1,6 @@
 use super::*;
+use mochios_viewkit_gpu_protocol::accessibility_focus as accessibility;
+use std::cell::RefCell;
 
 pub(super) struct MochiOsWindow {
     id: crate::app::WindowId,
@@ -8,6 +10,8 @@ pub(super) struct MochiOsWindow {
     surface: u64,
     input_regions: std::cell::RefCell<Vec<Rect>>,
     text_input: Cell<bool>,
+    publishes_accessibility: bool,
+    accessibility_focus: RefCell<Option<accessibility::Packet>>,
     pub(super) input_serial: Cell<u64>,
     pub(super) press_serial: Cell<u64>,
     pub(super) decoration_layout: Cell<crate::decoration::DecorationLayout>,
@@ -19,6 +23,7 @@ impl MochiOsWindow {
         viewport: Viewport,
         compositor: u64,
         surface: u64,
+        publishes_accessibility: bool,
     ) -> Self {
         Self {
             id,
@@ -28,6 +33,8 @@ impl MochiOsWindow {
             surface,
             input_regions: std::cell::RefCell::new(Vec::new()),
             text_input: Cell::new(false),
+            publishes_accessibility,
+            accessibility_focus: RefCell::new(None),
             input_serial: Cell::new(0),
             press_serial: Cell::new(0),
             decoration_layout: Cell::new(crate::decoration::DecorationLayout::default()),
@@ -144,8 +151,9 @@ impl PlatformWindow for MochiOsWindow {
             | (u32::from(c.blue) << 8)
             | u32::from(c.alpha);
         request[20..24].copy_from_slice(&packed.to_le_bytes());
-        request[24..28]
-            .copy_from_slice(&((controls_scale * metrics::SCALE_UNIT as f32).round() as u32).to_le_bytes());
+        request[24..28].copy_from_slice(
+            &((controls_scale * metrics::SCALE_UNIT as f32).round() as u32).to_le_bytes(),
+        );
         request[28..32].copy_from_slice(
             &(u32::from(config.separator) | (u32::from(config.resizable) << 1)).to_le_bytes(),
         );
@@ -229,6 +237,37 @@ impl PlatformWindow for MochiOsWindow {
         )
         .and_then(|len| status_from_raw(reply.as_ptr(), len))
         .is_ok()
+    }
+
+    fn update_accessibility(&self, nodes: &[crate::accessibility::AccessibilityNode]) {
+        if !self.publishes_accessibility {
+            return;
+        }
+        let mut label = [0; accessibility::LABEL_LIMIT];
+        let focus = crate::accessibility::native_focus(nodes, &mut label);
+        if focus.is_none() && self.accessibility_focus.borrow().is_none() {
+            return;
+        }
+        let Some(request) = accessibility::Packet::publish(self.surface, focus) else {
+            return;
+        };
+        if self.accessibility_focus.borrow().as_ref() == Some(&request) {
+            return;
+        }
+        let bytes = request.as_bytes();
+        let mut reply = [0; 16];
+        if ipc_call_raw(
+            self.compositor,
+            bytes.as_ptr(),
+            bytes.len(),
+            reply.as_mut_ptr(),
+            reply.len(),
+        )
+        .and_then(|length| status_from_raw(reply.as_ptr(), length))
+        .is_ok()
+        {
+            *self.accessibility_focus.borrow_mut() = Some(request);
+        }
     }
 
     fn set_text_input_active(&self, active: bool) {

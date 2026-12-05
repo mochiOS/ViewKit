@@ -43,8 +43,8 @@ use buffer::{PhysicalDirtyRect, SharedBuffer};
 use connection::*;
 use gpu_renderer::GpuSceneRenderer;
 use present::damage_token_request;
-pub use renderer::{render_offscreen_xrgb, render_offscreen_xrgb_with_text};
 use renderer::{TextLayoutKey, render_display_list};
+pub use renderer::{render_offscreen_xrgb, render_offscreen_xrgb_with_text};
 use surface::{
     CompositorSurface, attach_buffer, attach_gpu_scene, renderer_caps, set_cursor_image,
     set_cursor_position, simple_token_request,
@@ -281,9 +281,8 @@ impl DesktopBackground {
 
         // This display list contains only Clear and DrawImage. Loading UI,
         // fallback and user fonts cannot affect its pixels and blocks the UI.
-        let mut font_system = FontSystem::new_with_locale_and_db(
-            String::new(), cosmic_text::fontdb::Database::new(),
-        );
+        let mut font_system =
+            FontSystem::new_with_locale_and_db(String::new(), cosmic_text::fontdb::Database::new());
         let mut swash_cache = SwashCache::new();
         let mut text_layout_cache = HashMap::new();
         let mut pixmap = None;
@@ -491,8 +490,14 @@ where
         };
         let surface = CompositorSurface::create(compositor, event_endpoint, role, width, height)
             .map_err(|error| error.at("surface creation"))?;
-        let window = MochiOsWindow::new(id, viewport, compositor, surface.token());
         let protected = self.app.protected_presentation(id);
+        let window = MochiOsWindow::new(
+            id,
+            viewport,
+            compositor,
+            surface.token(),
+            role == ROLE_TOPLEVEL && protected.is_none(),
+        );
         if let Some(binding) = protected {
             bind_protected(compositor, surface.token(), binding)?;
         }
@@ -767,9 +772,17 @@ where
                         ) {
                             Ok(()) => gpu_scene = Some(state.gpu_scene.as_slice()),
                             Err(error) => {
-                                perf_log(&format!("viewkit/mochios renderer-switch gpu->cpu reason={error:?} physical={}x{} scale={} full-repaint=true\n",
-                                    state.window.width(), state.window.height(), state.window.viewport().scale_factor));
-                                dirty_bounds = crate::renderer::raster_damage(state.window.viewport(), dirty_bounds, false);
+                                perf_log(&format!(
+                                    "viewkit/mochios renderer-switch gpu->cpu reason={error:?} physical={}x{} scale={} full-repaint=true\n",
+                                    state.window.width(),
+                                    state.window.height(),
+                                    state.window.viewport().scale_factor
+                                ));
+                                dirty_bounds = crate::renderer::raster_damage(
+                                    state.window.viewport(),
+                                    dirty_bounds,
+                                    false,
+                                );
                                 state.pixmap = None;
                                 state.gpu_enabled = false;
                                 state.shared_buffer = SharedBuffer::new(
@@ -1451,7 +1464,9 @@ where
                 }
             }
             mochios_viewkit_gpu_protocol::window_management::EVENT_SOFTWARE_KEY => {
-                if let Some(key) = mochios_viewkit_gpu_protocol::window_management::software_key(a as u32) {
+                if let Some(key) =
+                    mochios_viewkit_gpu_protocol::window_management::software_key(a as u32)
+                {
                     let event = crate::software_keyboard::software_key_event(key);
                     self.app.handle_event(event, &state.window);
                 }
