@@ -170,6 +170,14 @@ const METRICS_INTERVAL_TICKS: u64 = 500;
 const SLOW_FRAME_THRESHOLD_TICKS: u64 = 16;
 const INITIAL_FRAME_LOGS: u64 = 8;
 
+fn renderer_diagnostic(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+
+    if mochi_user_platform::logger::write_status_fmt(args).is_err() {
+        let _ = std::io::stderr().lock().write_fmt(args);
+    }
+}
+
 static mut CREATE_SURFACE_REQ: [u8; 24] = [0; 24];
 static mut ATTACH_BUFFER_REQ: [u8; 28] = [0; 28];
 static mut TOKEN_REQ: [u8; 12] = [0; 12];
@@ -464,7 +472,10 @@ where
             swash_cache: SwashCache::new(),
             text_layout_cache: HashMap::new(),
             metrics: BackendMetrics::default(),
-            renderer_diagnostics: std::env::var_os("VIEWKIT_RENDERER_DIAGNOSTICS").is_some(),
+            renderer_diagnostics: std::env::var_os("VIEWKIT_RENDERER_DIAGNOSTICS").is_some()
+                || std::env::args_os()
+                    .skip(1)
+                    .any(|arg| arg == "--viewkit-renderer-diagnostics"),
         }
     }
 
@@ -897,7 +908,7 @@ where
                     self.metrics.full_frames = self.metrics.full_frames.saturating_add(1);
                     if let Some(timing) = resize_timing {
                         let submitted_at = perf_tick();
-                        perf_log(&format!(
+                        renderer_diagnostic(format_args!(
                             "viewkit/mochios resize size={}x{} gpu={} recv_tick={} queue_ticks={} buffer_ticks={} layout_ticks={} frame_ticks={} draw={}cy render={}cy attach={}cy commit={}cy\n",
                             state.window.width(),
                             state.window.height(),
@@ -1272,7 +1283,7 @@ where
             self.metrics.attach_cycles,
             self.metrics.commit_cycles,
         );
-        perf_log(&line);
+        renderer_diagnostic(format_args!("{line}"));
 
         self.metrics.full_frames = 0;
         self.metrics.cursor_frames = 0;
@@ -1326,7 +1337,7 @@ where
             dirty_bounds.size.width,
             dirty_bounds.size.height,
         );
-        perf_log(&line);
+        renderer_diagnostic(format_args!("{line}"));
     }
 
     fn log_backend_started(&self, state: &MochiWindowState, size: (u32, u32)) {
@@ -1339,7 +1350,7 @@ where
             "viewkit/mochios perf-start fullscreen={} size={}x{} direct_input={}\n",
             state.config.fullscreen, size.0, size.1, state.direct_input,
         );
-        perf_log(&line);
+        renderer_diagnostic(format_args!("{line}"));
     }
 
     fn current_cursor_rect(state: &MochiWindowState, viewport: Viewport) -> Option<Rect> {

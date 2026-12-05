@@ -68,8 +68,10 @@ cargo install --force cbindgen
 
 ### Native resize diagnostics
 
-Set `VIEWKIT_RENDERER_DIAGNOSTICS` in the environment of a mochiOS application to capture its
-frame timing in the local debug log. Each submitted resize reports the final
+Set `VIEWKIT_RENDERER_DIAGNOSTICS` in the application's environment or
+pass `--viewkit-renderer-diagnostics` as a launch argument on mochiOS.
+ViewKit sends diagnostics to the existing application logger and falls back
+to standard error when a logger endpoint is unavailable. Each submitted resize reports the final
 coalesced size and renderer mode. It records elapsed guest ticks for the event
 queue, buffer creation, layout and frame submission. Draw, render, attach
 and commit counters divide the submission work further. The capture includes
