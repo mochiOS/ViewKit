@@ -294,6 +294,7 @@ pub struct EventContext<'a> {
     cursor_icon: Option<CursorIcon>,
     context_menu_request: Option<ContextMenuRequest>,
     keyboard_focus_request: Option<Option<Rect>>,
+    focus_after_layout: Option<crate::accessibility::AccessibilityIdentity>,
     keyboard_capture_request: Option<bool>,
     focus_visible: bool,
     modifiers: KeyModifiers,
@@ -395,6 +396,7 @@ impl<'a> EventContext<'a> {
             cursor_icon: None,
             context_menu_request: None,
             keyboard_focus_request: None,
+            focus_after_layout: None,
             keyboard_capture_request: None,
             focus_visible: true,
             modifiers: KeyModifiers::default(),
@@ -499,6 +501,7 @@ impl<'a> EventContext<'a> {
     /// exact bounds. The dispatcher validates the target against the current
     /// focus order before applying it.
     pub fn request_keyboard_focus(&mut self, bounds: Rect) {
+        self.focus_after_layout = None;
         self.keyboard_focus_request = Some(Some(bounds));
     }
 
@@ -508,7 +511,20 @@ impl<'a> EventContext<'a> {
         self.focus_visible
     }
 
+    /// Focus a stable element after the next layout, such as a row that was
+    /// just scrolled into a virtualized viewport. The element must be visible,
+    /// enabled and inside the current focus scope after that layout.
+    pub fn request_keyboard_focus_after_layout(
+        &mut self,
+        identity: crate::accessibility::AccessibilityIdentity,
+    ) {
+        self.keyboard_focus_request = None;
+        self.focus_after_layout = Some(identity);
+        self.request_redraw();
+    }
+
     pub fn clear_keyboard_focus(&mut self) {
+        self.focus_after_layout = None;
         self.keyboard_focus_request = Some(None);
     }
 
@@ -557,6 +573,7 @@ pub struct EventDispatcher {
     focus_nodes: Vec<(Rect, Option<crate::accessibility::AccessibilityIdentity>)>,
     focus_scopes: Vec<FocusScopeState>,
     pending_focus_request: Option<Option<Rect>>,
+    focus_after_layout: Option<crate::accessibility::AccessibilityIdentity>,
     window_focused: bool,
     focus_visible: bool,
     modifiers: KeyModifiers,
@@ -671,6 +688,18 @@ impl EventDispatcher {
             self.focused_identity = None;
             self.focused_bounds = None;
             self.pending_focus_request = None;
+            self.focus_after_layout = None;
+            return;
+        }
+
+        if let Some(identity) = self.focus_after_layout.take()
+            && let Some(node) = nodes[focus_start..].iter().find(|node| {
+                node.identity == Some(identity) && node.focusable && node.enabled
+            })
+        {
+            self.focused_bounds = Some(node.bounds);
+            self.focused_identity = Some(identity);
+            self.pending_focus_request = Some(Some(node.bounds));
             return;
         }
 
@@ -821,6 +850,13 @@ impl EventDispatcher {
         context.modifiers = self.modifiers;
         context.focus_visible = self.focus_visible;
 
+        if matches!(event, PlatformEvent::Focused(false)
+            | PlatformEvent::PointerButton { state: ButtonState::Pressed, .. }
+            | PlatformEvent::KeyPressed { key: Key::Tab, .. })
+        {
+            self.focus_after_layout = None;
+        }
+
         if let PlatformEvent::Focused(focused) = event {
             self.window_focused = *focused;
             if !focused {
@@ -934,7 +970,21 @@ impl EventDispatcher {
 
         result = result.merge(root.handle_event(bounds, &view_event, context));
 
+        if let Some(identity) = context.focus_after_layout.take() {
+            self.focus_after_layout = Some(identity);
+            if !self.focus_visible {
+                self.focus_visible = true;
+                context.focus_visible = true;
+                result = result.merge(root.handle_event(
+                    bounds,
+                    &ViewEvent::FocusVisibilityChanged { visible: true },
+                    context,
+                ));
+            }
+        }
+
         if let Some(requested) = context.take_keyboard_focus_request() {
+            self.focus_after_layout = None;
             let target = requested.filter(|bounds| self.focus_order.contains(bounds));
             // A keyboard navigation action that moves control focus takes over
             // from pointer modality. Caret navigation and ordinary typing do not.
@@ -1728,4 +1778,35 @@ mod identified_focus_tests {
         assert_eq!(d.focused_bounds, None);
         assert_eq!(d.focused_identity, None);
     }
+
+    #[test]
+    fn deferred_focus_resolves_newly_visible_rows_without_crossing_dialog_scopes() {
+        use crate::accessibility::{AccessibilityIdentity, AccessibilityRole};
+        let mut dispatcher = EventDispatcher::new();
+        dispatcher.window_focused = true;
+        let old = Rect::new(0.0, 0.0, 150.0, 20.0);
+        let new = Rect::new(0.0, 90.0, 150.0, 20.0);
+        let mut first = AccessibilityNode::new(AccessibilityRole::Button, old);
+        first.focusable = true;
+        first.enabled = true;
+        first.identity = Some(AccessibilityIdentity::Interaction(41));
+        let mut next = first.clone();
+        next.bounds = new;
+        next.identity = Some(AccessibilityIdentity::Interaction(42));
+        dispatcher.set_accessibility_nodes(&[first.clone()]);
+        dispatcher.focused_identity = first.identity;
+        dispatcher.focused_bounds = Some(old);
+        dispatcher.focus_after_layout = next.identity;
+        dispatcher.set_accessibility_nodes(&[next.clone()]);
+        assert_eq!(dispatcher.focused_bounds, Some(new));
+        assert_eq!(dispatcher.pending_focus_request, Some(Some(new)));
+
+        let mut dialog = AccessibilityNode::new(AccessibilityRole::Dialog, Rect::new(10.0, 10.0, 100.0, 100.0));
+        dialog.focus_scope = true;
+        dispatcher.focus_after_layout = next.identity;
+        dispatcher.set_accessibility_nodes(&[next, dialog, first]);
+        assert_eq!(dispatcher.focused_bounds, Some(old));
+        assert_eq!(dispatcher.focus_after_layout, None);
+    }
+
 }

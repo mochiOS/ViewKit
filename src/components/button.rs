@@ -242,7 +242,8 @@ impl Default for ButtonInteractionState {
 }
 
 impl ButtonInteractionState {
-    pub(crate) fn identity(&self) -> crate::accessibility::AccessibilityIdentity {
+    /// Stable token for restoring focus when this control is re-created by a virtualized view.
+    pub fn identity(&self) -> crate::accessibility::AccessibilityIdentity {
         self.identity
     }
 
