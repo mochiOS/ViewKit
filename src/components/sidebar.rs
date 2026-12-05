@@ -26,6 +26,7 @@ pub struct SidebarItem {
     leading: Option<Rc<dyn View>>,
     indent: f32,
     reserves_symbol_space: bool,
+    wraps_label: bool,
     selected: bool,
     enabled: bool,
     interaction: ButtonInteractionState,
@@ -52,6 +53,58 @@ mod custom_content_tests {
         assert!(!clicked.get());
         item.handle_event(bounds, &ViewEvent::PointerReleased { position, button: PointerButton::Primary }, &mut context);
         assert!(clicked.get());
+    }
+
+    #[test]
+    fn wrapped_labels_grow_with_text_and_keep_the_full_row_clickable() {
+        use crate::{draw_command::{DisplayList, DrawCommand}, view::PaintContext};
+
+        let label = "アクセシビリティ";
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let calls = Rc::new(std::cell::Cell::new(0));
+            let callback = calls.clone();
+            let item = SidebarItem::new(label)
+                .reserve_symbol_space()
+                .selected(true)
+                .wrap_label()
+                .on_select(move || callback.set(callback.get() + 1));
+            let mut text = TextMeasurer::new();
+            text.set_font_scale(24.0 / 13.0);
+            let measure = |item: &SidebarItem, text: &mut TextMeasurer| {
+                item.measure(
+                    Constraints::loose(Size::new(192.0, f32::INFINITY)),
+                    &mut MeasureContext { theme: &theme, typography: &theme.typography, text_measurer: text },
+                )
+            };
+            let size = measure(&item, &mut text);
+            assert!(size.height > theme.layout.control_height);
+            assert_eq!(
+                measure(&SidebarItem::new(label), &mut text).height,
+                theme.layout.control_height,
+            );
+            let bounds = Rect::new(10.0, 20.0, 192.0, size.height);
+            let mut display = DisplayList::new();
+            let mut nodes = Vec::new();
+            item.paint(
+                bounds,
+                &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                    .with_accessibility_nodes(&mut nodes),
+            );
+            let label = display.commands().iter().find_map(|draw| match draw {
+                DrawCommand::DrawText { command } if command.text == label => Some(command.bounds),
+                _ => None,
+            }).expect("the label must not be ellipsized");
+            assert!(label.size.height > theme.layout.control_height);
+            assert!(label.origin.x + label.size.width <= bounds.origin.x + bounds.size.width);
+            assert!(label.origin.y + label.size.height <= bounds.origin.y + bounds.size.height);
+            assert!(nodes.iter().any(|node| node.focusable && node.bounds == bounds));
+
+            let mut events = EventContext::new(&theme, &theme.typography, &mut text);
+            let position = Point::new(bounds.origin.x + 2.0, bounds.origin.y + bounds.size.height - 2.0);
+            item.handle_event(bounds, &ViewEvent::PointerPressed { position, button: PointerButton::Primary }, &mut events);
+            item.handle_event(bounds, &ViewEvent::PointerReleased { position, button: PointerButton::Primary }, &mut events);
+            assert_eq!(calls.get(), 1);
+        }
     }
 
     #[test]
@@ -96,6 +149,7 @@ impl SidebarItem {
             leading: None,
             indent: 0.0,
             reserves_symbol_space: false,
+            wraps_label: false,
             selected: false,
             enabled: true,
             interaction,
@@ -127,6 +181,12 @@ impl SidebarItem {
     /// item has no available symbol.
     pub fn reserve_symbol_space(mut self) -> Self {
         self.reserves_symbol_space = true;
+        self
+    }
+
+    /// Lets the row grow to keep its full label visible at narrow widths and large text sizes.
+    pub fn wrap_label(mut self) -> Self {
+        self.wraps_label = true;
         self
     }
 
@@ -186,7 +246,7 @@ impl SidebarItem {
         }
         content = content.child(
             Text::label(self.label.clone())
-                .single_line(true)
+                .single_line(!self.wraps_label)
                 .accessibility_hidden(true)
                 .weight(if self.selected { 600 } else { 500 })
                 .color(appearance.foreground)
@@ -203,10 +263,14 @@ impl SidebarItem {
                     .flex_shrink(0.0),
             );
         }
+        let label_inset = if self.wraps_label { theme.spacing.extra_small } else { 0.0 };
         let mut button = Button::with_interaction(self.interaction.clone())
             .content_padding(false)
             .content(super::Padding::from_insets(crate::edge_insets::EdgeInsets::new(
-                0.0, theme.list.row_padding, 0.0, theme.list.row_padding + self.indent,
+                label_inset,
+                theme.list.row_padding,
+                label_inset,
+                theme.list.row_padding + self.indent,
             )).content(content))
             .style(appearance.button_style())
             .enabled(self.enabled)
@@ -230,10 +294,13 @@ impl View for SidebarItem {
         let measured = self
             .button(context.theme, true)
             .measure(constraints, context);
-        constraints.constrain(Size::new(
-            measured.width,
-            context.theme.layout.control_height,
-        ))
+        let minimum_height = context.theme.layout.control_height;
+        let height = if self.wraps_label {
+            measured.height.max(minimum_height)
+        } else {
+            minimum_height
+        };
+        constraints.constrain(Size::new(measured.width, height))
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
