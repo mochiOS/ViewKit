@@ -67,6 +67,14 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "slider-keyboard"
+title = "Single-value sliders show keyboard focus and reach both valid range endpoints"
+reference = "https://www.w3.org/WAI/ARIA/apg/patterns/slider/"
+cargo_tests = [
+    "components::slider::tests::keyboard_focus_remains_visible_away_from_the_pointer_and_reaches_both_ends",
+]
+
+[[rule]]
 id = "reduced-motion"
 title = "Reduced motion completes transitions without discarding input"
 reference = "https://m3.material.io/styles/motion/overview"

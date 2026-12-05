@@ -217,6 +217,9 @@ impl Slider {
         }
 
         let value = value.clamp(self.minimum, self.maximum);
+        if value == self.minimum || value == self.maximum {
+            return value;
+        }
 
         let Some(step) = self.step else {
             return value;
@@ -422,7 +425,7 @@ impl View for Slider {
         accessibility.numeric_minimum = Some(self.minimum);
         accessibility.numeric_maximum = Some(self.maximum);
         accessibility.enabled = self.enabled;
-        accessibility.focusable = true;
+        accessibility.focusable = self.enabled;
         accessibility.focused = self.interaction.inner.borrow().focused;
         accessibility.identity = Some(self.interaction.identity);
         context.record_accessibility(accessibility);
@@ -537,11 +540,7 @@ impl View for Slider {
         );
 
         let interaction = self.interaction.inner.borrow();
-        if interaction.focused
-            && interaction.focus_visible
-            && interaction.hovered
-            && !interaction.dragging
-        {
+        if interaction.focused && interaction.focus_visible && !interaction.dragging {
             Rectangle::new()
                 .color(RectangleColor::Custom(context.theme.slider.focus_ring))
                 .radius(CornerRadius::Custom(
@@ -656,15 +655,7 @@ impl View for Slider {
             ViewEvent::ArrowLeft => self.adjust_from_keyboard(-1.0, bounds, context),
             ViewEvent::ArrowRight => self.adjust_from_keyboard(1.0, bounds, context),
 
-            ViewEvent::KeyPressed { key, .. } => match key {
-                crate::platform::Key::ArrowLeft | crate::platform::Key::ArrowDown => {
-                    self.adjust_from_keyboard(-1.0, bounds, context)
-                }
-                crate::platform::Key::ArrowRight | crate::platform::Key::ArrowUp => {
-                    self.adjust_from_keyboard(1.0, bounds, context)
-                }
-                _ => EventResult::Ignored,
-            },
+            ViewEvent::KeyPressed { key, .. } => self.handle_keyboard(*key, bounds, context),
 
             ViewEvent::PointerMoved { position } => {
                 let (state_changed, dragging, drag_offset_x) = {
@@ -836,6 +827,51 @@ mod tests {
     use crate::typography::{TextMeasurer, Typography};
 
     #[test]
+    fn keyboard_focus_remains_visible_away_from_the_pointer_and_reaches_both_ends() {
+        use crate::platform::Key;
+        for mut theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let focus_ring = Color::rgb(199, 40, 169);
+            theme.slider.focus_ring = focus_ring;
+            for style in [SliderStyle::Standard, SliderStyle::VerticalLevel] {
+                let value = State::new(14.0_f32);
+                let interaction = SliderInteractionState::new();
+                let slider = Slider::with_interaction(value.binding(), interaction.clone())
+                    .style(style)
+                    .accessibility_label("Text Size")
+                    .range(10.0..=24.0)
+                    .step(4.0);
+                let bounds = Rect::new(21.0, 43.0, 120.0, 100.0);
+                let mut text = TextMeasurer::new();
+                let mut event = EventContext::new(&theme, &theme.typography, &mut text);
+                let key = |key| ViewEvent::KeyPressed { key, modifiers: Default::default() };
+                assert_eq!(slider.handle_event(bounds, &key(Key::End), &mut event), EventResult::Ignored);
+                assert_eq!(value.get(), 14.0);
+                slider.handle_event(
+                    bounds, &ViewEvent::KeyboardFocusRequested { bounds: Some(bounds) }, &mut event,
+                );
+                slider.handle_event(bounds, &ViewEvent::FocusVisibilityChanged { visible: true }, &mut event);
+                for (key_code, expected) in [(Key::End, 24.0), (Key::ArrowLeft, 22.0), (Key::Home, 10.0)] {
+                    assert_eq!(slider.handle_event(bounds, &key(key_code), &mut event), EventResult::Consumed);
+                    assert_eq!(value.get(), expected);
+                    assert_eq!(slider.current_value(), expected);
+                }
+                assert!(!interaction.is_hovered());
+                let mut display = DisplayList::new();
+                let mut nodes = Vec::new();
+                slider.paint(bounds, &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                    .with_accessibility_nodes(&mut nodes));
+                assert!(display.commands().iter().any(|command| matches!(command,
+                    DrawCommand::FillRoundedRect { color, .. } | DrawCommand::StrokeRoundedRect { color, .. }
+                    if *color == focus_ring
+                )));
+                assert_eq!(nodes[0].label.as_deref(), Some("Text Size"));
+                assert!(nodes[0].focused);
+                assert_eq!(nodes[0].numeric_value, Some(10.0));
+            }
+        }
+    }
+
+    #[test]
     fn drag_updates_value_immediately_and_retains_thumb_physics() {
         let value = State::new(0.25_f32);
         let interaction = SliderInteractionState::new();
@@ -933,19 +969,57 @@ mod tests {
 }
 
 impl Slider {
+    fn handle_keyboard(
+        &self,
+        key: crate::platform::Key,
+        bounds: Rect,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        use crate::platform::Key;
+        match key {
+            Key::Home => self.select_from_keyboard(self.minimum, bounds, context),
+            Key::End => self.select_from_keyboard(self.maximum, bounds, context),
+            Key::ArrowLeft | Key::ArrowDown => self.adjust_from_keyboard(-1.0, bounds, context),
+            Key::ArrowRight | Key::ArrowUp => self.adjust_from_keyboard(1.0, bounds, context),
+            _ => EventResult::Ignored,
+        }
+    }
+
     fn adjust_from_keyboard(
         &self,
         direction: f32,
         bounds: Rect,
         context: &mut EventContext<'_>,
     ) -> EventResult {
-        if !self.interaction.inner.borrow().focused {
-            return EventResult::Ignored;
-        }
         let increment = self
             .step
             .unwrap_or_else(|| ((self.maximum - self.minimum) / 100.0).max(f32::EPSILON));
-        let value = self.sanitize_value(self.current_value() + increment * direction);
+        let current = self.current_value();
+        let value = if direction < 0.0 && current == self.maximum && self.step.is_some() {
+            // The maximum is also selectable when there is a partial final step.
+            let last_step = (((self.maximum - self.minimum) / increment).ceil() - 1.0).max(0.0);
+            let previous = self.minimum + last_step * increment;
+            if values_equal(previous, self.maximum) {
+                previous - increment
+            } else {
+                previous
+            }
+        } else {
+            current + increment * direction
+        };
+        self.select_from_keyboard(value, bounds, context)
+    }
+
+    fn select_from_keyboard(
+        &self,
+        value: f32,
+        bounds: Rect,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        if !self.interaction.inner.borrow().focused {
+            return EventResult::Ignored;
+        }
+        let value = self.sanitize_value(value);
         if !values_equal(value, self.current_value()) {
             self.value.set_without_notification(value);
             self.value.commit();

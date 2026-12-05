@@ -1,7 +1,6 @@
 //! A filled vertical level control. Standard horizontal sliders are unaffected.
 use super::*;
 use crate::draw_command::DrawCommand;
-use crate::platform::Key;
 
 impl Slider {
     pub(super) fn paint_level(&self, bounds: Rect, context: &mut PaintContext<'_>) {
@@ -10,7 +9,8 @@ impl Slider {
         }
         self.interaction.set_enabled(self.enabled);
         let mut node = AccessibilityNode::new(AccessibilityRole::Slider, bounds);
-        node.label = self.label.clone();
+        node.label = self.accessibility_label.clone().or_else(|| self.label.clone());
+        node.identity = Some(self.interaction.identity);
         node.numeric_value = Some(self.current_value());
         node.numeric_minimum = Some(self.minimum);
         node.numeric_maximum = Some(self.maximum);
@@ -46,18 +46,19 @@ impl Slider {
                 context,
             );
         context.display_list.push(DrawCommand::PopClip);
-        if node_focused(&self.interaction) {
-            // Neutral inset cue for keyboard focus; pointer clicks do not add a blue border.
+        let interaction = self.interaction.inner.borrow();
+        if interaction.focused && interaction.focus_visible && !interaction.dragging {
+            let inset = context.theme.slider.focus_ring_width;
             context.display_list.push(DrawCommand::StrokeRoundedRect {
                 rect: Rect::new(
-                    bounds.origin.x + 2.0,
-                    bounds.origin.y + 2.0,
-                    (bounds.size.width - 4.0).max(0.0),
-                    (bounds.size.height - 4.0).max(0.0),
+                    bounds.origin.x + inset,
+                    bounds.origin.y + inset,
+                    (bounds.size.width - inset * 2.0).max(0.0),
+                    (bounds.size.height - inset * 2.0).max(0.0),
                 ),
-                radius: (radius - 2.0).max(0.0),
-                color: context.theme.colors.text_secondary,
-                width: 1.0,
+                radius: (radius - inset).max(0.0),
+                color: context.theme.slider.focus_ring,
+                width: inset,
             });
         }
     }
@@ -88,14 +89,15 @@ impl Slider {
                 context.request_redraw_in(bounds);
                 EventResult::Ignored
             }
-            ViewEvent::KeyPressed {
-                key: Key::ArrowUp | Key::ArrowRight,
-                ..
-            } => self.adjust_from_keyboard(1.0, bounds, context),
-            ViewEvent::KeyPressed {
-                key: Key::ArrowDown | Key::ArrowLeft,
-                ..
-            } => self.adjust_from_keyboard(-1.0, bounds, context),
+            ViewEvent::FocusVisibilityChanged { visible } => {
+                let mut interaction = self.interaction.inner.borrow_mut();
+                if interaction.focus_visible != *visible {
+                    interaction.focus_visible = *visible;
+                    context.request_redraw_in(bounds);
+                }
+                EventResult::Ignored
+            }
+            ViewEvent::KeyPressed { key, .. } => self.handle_keyboard(*key, bounds, context),
             ViewEvent::PointerPressed {
                 position,
                 button: PointerButton::Primary,
@@ -133,13 +135,10 @@ impl Slider {
         }
     }
 }
-fn node_focused(interaction: &SliderInteractionState) -> bool {
-    interaction.inner.borrow().focused
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::Key;
     use crate::{state::State, theme::Theme, typography::TextMeasurer};
     #[test]
     fn vertical_level_tracks_drag_clamps_and_obeys_disabled_and_focus() {
