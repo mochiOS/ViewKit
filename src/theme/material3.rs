@@ -147,6 +147,11 @@ pub(super) fn search_bar(theme: &Theme) -> super::design::SearchBarTokens {
         icon_size: 24.0,
         icon_gap: 16.0,
         hovered_surface: Some(roles.on_surface.with_alpha(20).over(roles.container_high)),
+        // SearchViewTokens 41.1.19: Space25 and CornerMedium for docked results.
+        docked_results: Some(crate::components::DockedSearchResultsStyle {
+            gap: 2.0,
+            corner_radius: CornerRadius::Medium,
+        }),
         field: super::TextFieldTokens {
             background: roles.container_high,
             disabled_background: roles.on_surface.with_alpha(31),

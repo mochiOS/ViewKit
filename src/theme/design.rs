@@ -1,11 +1,12 @@
 use super::{Color, ControlAppearance, ControlVisualState, CornerRadius, ShadowStyle, Theme};
-use crate::components::{FloatingToolbarStyle, NavigationPresentation};
+use crate::components::{DockedSearchResultsStyle, FloatingToolbarStyle, NavigationPresentation};
 
 pub(crate) struct SearchBarTokens {
     pub height: f32,
     pub icon_size: f32,
     pub icon_gap: f32,
     pub hovered_surface: Option<Color>,
+    pub docked_results: Option<DockedSearchResultsStyle>,
     pub field: super::TextFieldTokens,
 }
 
@@ -135,6 +136,7 @@ impl DesignSystem {
                 icon_gap: theme.spacing.small,
                 hovered_surface: None,
                 field: theme.text_field,
+                docked_results: None,
             },
         }
     }

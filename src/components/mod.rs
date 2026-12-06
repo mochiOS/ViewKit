@@ -100,7 +100,7 @@ pub use badge::{Badge, BadgeTone, NotificationBadge};
 pub use button::{Button, ButtonColor, ButtonInteractionState, ButtonSize, ButtonStyle};
 pub use button_group::ButtonGroup;
 pub use chip::Chip;
-pub use search_bar::SearchBar;
+pub use search_bar::{DockedSearchResultsStyle, SearchBar};
 pub use card::Card;
 pub use checkbox::Checkbox;
 pub use command_target::CommandTarget;

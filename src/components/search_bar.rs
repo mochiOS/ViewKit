@@ -4,9 +4,16 @@ use crate::{
     event::{EventContext, EventResult, ViewEvent},
     geometry::{Rect, Size},
     state::Binding,
-    theme::Theme,
+    theme::{CornerRadius, Theme},
     view::{Constraints, MeasureContext, PaintContext, View},
 };
+
+/// Layout of a separate results surface below an expanded search bar.
+#[derive(Clone, Copy, Debug)]
+pub struct DockedSearchResultsStyle {
+    pub gap: f32,
+    pub corner_radius: CornerRadius,
+}
 
 /// Search input with the current design provider's search appearance.
 /// Query editing, selection, clipboard and input methods follow TextField.
@@ -33,6 +40,11 @@ impl SearchBar {
 
     pub fn on_submit(self, submit: impl FnMut() + 'static) -> Self {
         Self(self.0.on_submit(submit))
+    }
+
+    /// Returns the provider's separated docked results style, if it uses one.
+    pub fn docked_results_style(theme: &Theme) -> Option<DockedSearchResultsStyle> {
+        theme.design_system.search_bar(theme).docked_results
     }
 
     /// Preferred search bar height including room for scaled text.
@@ -76,6 +88,21 @@ mod tests {
         typography::{TextMeasurer, TextRole},
     };
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn material_docked_search_separates_the_results_with_the_provider_gap_and_shape() {
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let style = SearchBar::docked_results_style(&theme).unwrap();
+            assert_eq!(style.gap, 2.0);
+            assert_eq!(
+                style.corner_radius.resolve(&theme.radius, 100.0, 100.0),
+                12.0
+            );
+        }
+        let mut theme = Theme::MATERIAL_LIGHT;
+        theme.design_system = crate::theme::DesignSystem::Omochi;
+        assert!(SearchBar::docked_results_style(&theme).is_none());
+    }
 
     #[test]
     fn material_search_uses_capsule_surface_and_provider_dimensions() {
