@@ -419,6 +419,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "material-card-containers"
+title = "Filled, elevated, and outlined cards draw their provider's semantic surface, shape, and boundary"
+reference = "https://developer.android.com/reference/kotlin/androidx/compose/material3/CardDefaults"
+cargo_tests = [
+    "components::card::tests::material_card_styles_draw_the_expected_surface_outline_and_shadow",
+    "theme::material3::tests::material_cards_use_semantic_colors_and_desktop_elevation",
+]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"

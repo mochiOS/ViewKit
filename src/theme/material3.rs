@@ -529,7 +529,23 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.tabs.selected_foreground = roles.on_secondary_container;
     theme.tabs.tongue_depth = 0.0;
     theme.tabs.tongue_width = 0.0;
-    theme.card.background = roles.container_low;
+    // AndroidX Material 3 card tokens 41.1.19. Level 1 uses the desktop card shadow.
+    theme.card.background = roles.container_highest;
+    theme.card.radius = CornerRadius::Medium;
+    theme.card.stroke_width = 0.0;
+    theme.card.shadow = ShadowStyle::None;
+    theme.card.elevated = super::CardSurfaceTokens {
+        background: roles.container_low,
+        border: Color::TRANSPARENT,
+        shadow: ShadowStyle::Card,
+        stroke_width: 0.0,
+    };
+    theme.card.outlined = super::CardSurfaceTokens {
+        background: roles.surface,
+        border: roles.outline_variant,
+        shadow: ShadowStyle::None,
+        stroke_width: 1.0,
+    };
     theme.progress_bar.track = roles.secondary_container;
     theme.progress_bar.track_height = Some(4.0);
     theme.progress_bar.track_gap = 4.0;
@@ -715,6 +731,18 @@ const fn layer(base: Color, color: Color, percent: u16) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn material_cards_use_semantic_colors_and_desktop_elevation() {
+        for (theme, roles) in [(Theme::MATERIAL_LIGHT, LIGHT), (Theme::MATERIAL_DARK, DARK)] {
+            assert_eq!(theme.card.background, roles.container_highest);
+            assert_eq!(theme.card.elevated.background, roles.container_low);
+            assert_eq!(theme.card.elevated.shadow, ShadowStyle::Card);
+            assert_eq!(theme.card.outlined.background, roles.surface);
+            assert_eq!(theme.card.outlined.border, roles.outline_variant);
+            assert_eq!(theme.card.outlined.stroke_width, 1.0);
+        }
+    }
 
     #[test]
     fn light_selection_surfaces_are_grayscale() {

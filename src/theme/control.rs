@@ -881,9 +881,20 @@ pub struct AvatarTokens {
     pub foreground: Color,
 }
 
+/// Surface appearance for a semantic card variant.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CardSurfaceTokens {
+    pub background: Color,
+    pub border: Color,
+    pub shadow: ShadowStyle,
+    pub stroke_width: f32,
+}
+
 /// Default chrome and spacing for standard cards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CardTokens {
+    pub elevated: CardSurfaceTokens,
+    pub outlined: CardSurfaceTokens,
     pub background: Color,
     pub border: Color,
     pub padding: f32,
@@ -895,7 +906,15 @@ pub struct CardTokens {
 
 impl CardTokens {
     pub const fn from_colors(colors: ColorTokens) -> Self {
+        let outlined = CardSurfaceTokens {
+            background: colors.surface,
+            border: colors.border,
+            shadow: ShadowStyle::None,
+            stroke_width: FigmaTokens::SHAPE.stroke_default,
+        };
         Self {
+            elevated: CardSurfaceTokens { shadow: ShadowStyle::Card, ..outlined },
+            outlined,
             background: colors.surface,
             border: colors.border,
             padding: FigmaTokens::SPACING.space_16,

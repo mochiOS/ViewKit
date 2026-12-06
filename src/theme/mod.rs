@@ -25,7 +25,7 @@ pub use application::{BrowserTokens, ShellTokens, SnackbarTokens};
 pub use button_design::ButtonDesign;
 pub use color::{Color, ColorTokens};
 pub use control::{
-    AvatarTokens, BadgeTokens, ButtonPalette, ButtonTokens, CardTokens, CircularProgressMotion,
+    AvatarTokens, BadgeTokens, ButtonPalette, ButtonTokens, CardSurfaceTokens, CardTokens, CircularProgressMotion,
     CircularProgressTokens, CircularProgressWave,
     ConnectedSelectionTokens, ControlAppearance,
     ControlVisualState, DialogTokens, LinearProgressMotion, LinearProgressWave, ListTokens, MenuTokens,
