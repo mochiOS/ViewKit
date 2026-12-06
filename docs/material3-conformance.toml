@@ -338,6 +338,12 @@ reference = "https://www.w3.org/WAI/ARIA/apg/patterns/tabs/"
 cargo_tests = ["components::tabs::tests::keyboard_focus_stays_on_the_actual_tab_and_respects_horizontal_navigation"]
 
 [[rule]]
+id = "tab-label-text-scaling"
+title = "Tab labels use their full Material line height at enlarged text sizes without covering close controls"
+reference = "https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html"
+cargo_tests = ["components::tabs::tests::tab_labels_keep_their_full_line_height_and_close_target_at_large_text_sizes"]
+
+[[rule]]
 id = "data-table-column-layout"
 title = "Table headings and body share column geometry in both Material appearances and expose column headings"
 reference = "https://www.w3.org/WAI/ARIA/apg/patterns/table/"

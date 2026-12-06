@@ -8,6 +8,7 @@ use crate::layout::{IntoStackChild, StackAlignment, StackGap, ViewExt};
 use crate::platform::{Key, PointerButton};
 use crate::state::Binding;
 use crate::theme::{Color, ControlSize, CornerRadius, ShadowStyle, Theme};
+use crate::typography::{TextRole, Typography};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 use std::time::{Duration, Instant};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
@@ -162,6 +163,17 @@ impl Tabs {
         }
     }
 
+    fn label_height(typography: &Typography, font_scale: f32) -> f32 {
+        let label = typography.style(TextRole::Label);
+        let font_size = super::text::resolved_font_size(label.size) * font_scale;
+        super::text::resolved_line_height(font_size, label.line_height * font_scale).ceil()
+    }
+
+    fn preferred_strip_height(&self, theme: &Theme, label_height: f32) -> f32 {
+        (self.height(theme) - self.tongue(theme))
+            .max(label_height + 2.0 * theme.tabs.vertical_padding)
+    }
+
     fn leading_size(&self, item: &TabItem, theme: &Theme) -> f32 {
         if item.leading.is_some() {
             theme
@@ -313,7 +325,13 @@ impl Tabs {
         self
     }
 
-    fn item_button(&self, item: &TabItem, theme: &Theme) -> Button {
+    fn item_button(
+        &self,
+        item: &TabItem,
+        theme: &Theme,
+        strip_height: f32,
+        label_height: f32,
+    ) -> Button {
         let selected = self.selection.get() == item.value;
         let enabled = self.enabled && item.enabled;
 
@@ -353,10 +371,9 @@ impl Tabs {
             })
             .accessibility_selected(selected);
         let leading_size = self.leading_size(item, theme);
-        let content_height = leading_size.max(16.0);
+        let content_height = leading_size.max(label_height).min(strip_height);
         let text = Text::label(item.label.clone())
             .accessibility_hidden(true)
-            .font_size(13.0)
             .weight(if selected { 600 } else { 500 })
             .alignment(if item.symbol.is_some() || item.leading.is_some() {
                 crate::typography::TextAlignment::Start
@@ -440,7 +457,7 @@ impl Tabs {
                 }
             })
     }
-    fn stack(&self, theme: &Theme) -> HStack {
+    fn stack(&self, theme: &Theme, strip_height: f32, label_height: f32) -> HStack {
         HStack::new()
             .alignment(StackAlignment::Center)
             .gap(StackGap::None)
@@ -449,10 +466,10 @@ impl Tabs {
                     // The embedded control owns focus; the replaced label button
                     // must not retain a focus ring or intercept editing keys.
                     item.interaction.reset();
-                    content.frame(self.width(theme), self.height(theme) - self.tongue(theme))
+                    content.frame(self.width(theme), strip_height)
                 } else {
-                    self.item_button(item, theme)
-                        .frame(self.width(theme), self.height(theme) - self.tongue(theme))
+                    self.item_button(item, theme, strip_height, label_height)
+                        .frame(self.width(theme), strip_height)
                 }
             }))
     }
@@ -469,9 +486,9 @@ impl Tabs {
             .collect()
     }
 
-    fn indicator_points(&self, theme: &Theme) -> Vec<Point> {
+    fn indicator_points(&self, theme: &Theme, strip_height: f32) -> Vec<Point> {
         let half_width = (self.width(theme) - self.inset(theme) * 2.0) / 2.0;
-        let half_height = (self.height(theme) - self.tongue(theme) - self.inset(theme)) / 2.0;
+        let half_height = (strip_height - self.inset(theme)).max(0.0) / 2.0;
         let radius = theme
             .tabs
             .radius
@@ -574,7 +591,10 @@ impl View for Tabs {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         constraints.constrain(Size::new(
             self.width(context.theme) * self.items.len() as f32,
-            self.height(context.theme),
+            self.preferred_strip_height(
+                context.theme,
+                Self::label_height(context.typography, context.text_measurer.font_scale()),
+            ) + self.tongue(context.theme),
         ))
     }
 
@@ -584,15 +604,15 @@ impl View for Tabs {
         node.label = self.accessibility_label.clone();
         node.enabled = self.enabled;
         context.record_accessibility(node);
-        // Build embedded content before inspecting label focus, so a label that
-        // was replaced this frame cannot flash its old keyboard focus ring.
-        let stack = self.stack(context.theme);
         if !self.enabled && self.interaction_state.indicator_shape.is_animating() {
             self.interaction_state.indicator_shape.reset();
         }
-        let strip_height = (self.height(context.theme) - self.tongue(context.theme))
+        let label_height = Self::label_height(context.typography, context.text_measurer.font_scale());
+        let strip_height = self.preferred_strip_height(context.theme, label_height)
             .min(bounds.size.height)
             .max(0.0);
+        // An embedded field replaces its label and clears the old label's focus.
+        let stack = self.stack(context.theme, strip_height, label_height);
         let strip_bounds = Rect::new(
             bounds.origin.x,
             bounds.origin.y,
@@ -669,12 +689,12 @@ impl View for Tabs {
                 );
             }
             let inset = self.inset(context.theme);
-            let indicator_height = strip_height - inset;
+            let indicator_height = (strip_height - inset).max(0.0);
             let center = Point::new(
                 sample.center,
                 bounds.origin.y + inset + indicator_height / 2.0,
             );
-            let indicator_points = self.indicator_points(context.theme);
+            let indicator_points = self.indicator_points(context.theme, strip_height);
             let indicator_clip = Self::indicator_clip_bounds(bounds);
             context.display_list.push(DrawCommand::PushClip {
                 rect: indicator_clip,
@@ -759,10 +779,11 @@ impl View for Tabs {
                 self.interaction_state.document_drag.set(None);
             }
         }
-        let stack = self.stack(context.theme);
-        let strip_height = (self.height(context.theme()) - self.tongue(context.theme()))
+        let label_height = Self::label_height(context.typography, context.text_measurer.font_scale());
+        let strip_height = self.preferred_strip_height(context.theme, label_height)
             .min(bounds.size.height)
             .max(0.0);
+        let stack = self.stack(context.theme, strip_height, label_height);
         let strip_bounds = Rect::new(
             bounds.origin.x,
             bounds.origin.y,
@@ -805,7 +826,7 @@ impl View for Tabs {
                         if event.requires_broadcast() {
                             for (other, frame) in self.items.iter().zip(&child_bounds) {
                                 close_result = close_result.merge(
-                                    self.item_button(other, context.theme())
+                                    self.item_button(other, context.theme(), strip_height, label_height)
                                         .handle_event(*frame, event, context),
                                 );
                             }
@@ -1280,7 +1301,7 @@ mod tests {
     fn indicator_contour_matches_the_omochi_tab_geometry() {
         let selection = State::new(0_usize);
         let tabs = Tabs::new(selection.binding()).item(0, "Home");
-        let points = tabs.indicator_points(&Theme::LIGHT);
+        let points = tabs.indicator_points(&Theme::LIGHT, Tabs::height(&tabs, &Theme::LIGHT) - tabs.tongue(&Theme::LIGHT));
         let minimum_x = points
             .iter()
             .map(|point| point.x)
@@ -1315,7 +1336,7 @@ mod tests {
             theme.layout.tab_width = width;
             theme.tabs.height = height;
             theme.tabs.radius = CornerRadius::Custom(radius);
-            let points = tabs.indicator_points(&theme);
+            let points = tabs.indicator_points(&theme, Tabs::height(&tabs, &theme) - tabs.tongue(&theme));
             let half_width = (width - theme.tabs.indicator_inset * 2.0) / 2.0;
             let top = -(height - theme.tabs.tongue_depth - theme.tabs.indicator_inset) / 2.0;
             let (x, y) = crate::continuous_corner::sample(512);
@@ -1348,6 +1369,58 @@ mod tests {
     }
 
     #[test]
+    fn tab_labels_keep_their_full_line_height_and_close_target_at_large_text_sizes() {
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            for font_scale in [24.0 / 13.0, 1.0] {
+                let selection = State::new(0);
+                let tabs = Tabs::new(selection.binding())
+                    .document_style()
+                    .size(ControlSize::Small)
+                    .item_width(220.0)
+                    .item(0, "Overview")
+                    .closable_item(1, "検索結果", || {});
+                let mut text = TextMeasurer::new();
+                text.set_font_scale(font_scale);
+                let size = tabs.measure(
+                    Constraints::loose(Size::new(480.0, 120.0)),
+                    &mut MeasureContext {
+                        theme: &theme,
+                        typography: &theme.typography,
+                        text_measurer: &mut text,
+                    },
+                );
+                let strip = Rect::new(0.0, 0.0, size.width, size.height);
+                let mut display = DisplayList::new();
+                let mut nodes = Vec::new();
+                tabs.paint(
+                    strip,
+                    &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                        .with_accessibility_nodes(&mut nodes),
+                );
+                for title in ["Overview", "検索結果"] {
+                    let node = nodes.iter().find(|node| {
+                        node.role == AccessibilityRole::Tab && node.label.as_deref() == Some(title)
+                    }).expect("the named tab must remain available");
+                    let glyphs = display.commands().iter().find_map(|item| match item {
+                        DrawCommand::DrawText { command } if command.text == title => Some(command),
+                        _ => None,
+                    }).expect("the visible tab label must be painted");
+                    assert!(glyphs.bounds.size.height + 0.01 >= glyphs.line_height,
+                            "tab label clips its measured line");
+                    assert!(glyphs.bounds.origin.y >= node.bounds.origin.y);
+                    assert!(glyphs.bounds.origin.y + glyphs.bounds.size.height
+                            <= node.bounds.origin.y + node.bounds.size.height + 0.01);
+                    if title == "検索結果" {
+                        let close = nodes.iter().find(|node| node.label.as_deref() == Some("Close 検索結果"))
+                            .expect("the close target remains separately accessible");
+                        assert!(close.bounds.intersection(glyphs.bounds).is_none());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn labels_are_centered_in_the_tab_strip() {
         let selection = State::new(0_usize);
         let tabs = Tabs::new(selection.binding()).item(0, "Overview");
@@ -1374,7 +1447,7 @@ mod tests {
         assert_eq!(command.alignment, crate::typography::TextAlignment::Center);
         assert_eq!(command.bounds.origin.x, bounds.origin.x);
         assert_eq!(command.bounds.size.width, theme.layout.tab_width);
-        assert_eq!(command.bounds.size.height, 16.0);
+        assert_eq!(command.bounds.size.height, command.line_height.ceil());
         assert_eq!(
             command.bounds.origin.y,
             bounds.origin.y
@@ -1571,7 +1644,7 @@ mod document_tests {
                 *color == theme.tabs.strip_background,
             _ => false,
         }));
-        let points = tabs.indicator_points(&theme);
+        let points = tabs.indicator_points(&theme, Tabs::height(&tabs, &theme) - tabs.tongue(&theme));
         assert_eq!(
             points.iter().map(|p| p.x).fold(f32::INFINITY, f32::min),
             -90.
@@ -1821,7 +1894,7 @@ mod compact_activation_tests {
             .item_width(240.)
             .item(0, "Tab");
         let theme = Theme::LIGHT;
-        let points = tabs.indicator_points(&theme);
+        let points = tabs.indicator_points(&theme, Tabs::height(&tabs, &theme) - tabs.tongue(&theme));
         let w = Tabs::width(&tabs, &theme);
         let h = theme.tabs.height;
         let radius = theme.tabs.radius.resolve(&theme.radius, w, h);
