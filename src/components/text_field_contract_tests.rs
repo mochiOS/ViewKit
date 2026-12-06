@@ -282,3 +282,35 @@ fn external_labels_share_the_fields_text_line_at_all_sizes_and_font_scales() {
         }
     }
 }
+
+#[test]
+fn live_binding_notifies_dependent_views_on_edit_and_clear() {
+    use crate::state::{State, take_state_changed};
+
+    let model = State::new(String::new());
+    let interaction = TextFieldInteractionState::new();
+    let field = TextField::with_interaction(interaction.clone())
+        .with_binding(model.binding()).notify_binding_changes();
+    interaction.set_focused(true);
+    let theme = Theme::MATERIAL_LIGHT;
+    let mut measurer = TextMeasurer::new();
+    let mut context = EventContext::new(&theme, &theme.typography, &mut measurer);
+    let bounds = Rect::new(0.0, 0.0, 240.0, 36.0);
+    take_state_changed();
+
+    field.handle_event(bounds, &ViewEvent::TextInput { text: "v".into() }, &mut context);
+    assert_eq!(model.get(), "v");
+    assert!(take_state_changed(), "the edited query must invalidate dependent views");
+
+    field.synchronize_binding();
+    assert!(!take_state_changed(), "unchanged text must not invalidate dependent views");
+
+    field.handle_event(
+        bounds,
+        &ViewEvent::Backspace,
+        &mut context,
+    );
+    assert!(model.get().is_empty());
+    assert!(take_state_changed(), "clearing the query must invalidate dependent views");
+    assert!(interaction.is_focused());
+}

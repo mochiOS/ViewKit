@@ -682,6 +682,7 @@ struct FieldGeometry {
 pub struct TextField {
     interaction: TextFieldInteractionState,
     binding: Option<Binding<String>>,
+    notify_binding: bool,
 
     placeholder: String,
 
@@ -737,6 +738,7 @@ impl TextField {
         Self {
             interaction,
             binding: None,
+            notify_binding: false,
 
             placeholder: String::new(),
             size: TextFieldSize::Medium,
@@ -750,6 +752,14 @@ impl TextField {
             bordered: true,
             on_submit: None,
         }
+    }
+
+    /// Invalidates dependent views when the bound text changes, for example when
+    /// an input filters a list. Cursor movement and preedit keep local redraws.
+    #[must_use]
+    pub fn notify_binding_changes(mut self) -> Self {
+        self.notify_binding = true;
+        self
     }
 
     pub(super) fn search_presentation(mut self) -> Self {
@@ -913,7 +923,12 @@ impl TextField {
             return;
         };
 
-        binding.set_without_notification(self.interaction.value());
+        let value = self.interaction.value();
+        let notify = self.notify_binding && binding.get() != value;
+        binding.set_without_notification(value);
+        if notify {
+            binding.commit();
+        }
     }
 
     fn cursor_at_x(&self, pointer_x: f32, bounds: Rect, context: &mut EventContext<'_>) -> usize {
