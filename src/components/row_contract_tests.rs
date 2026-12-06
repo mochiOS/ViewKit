@@ -226,6 +226,10 @@ fn custom_artwork_uses_the_symbol_gutter_and_keeps_its_intrinsic_size() {
 
 #[test]
 fn keyboard_focus_stays_inside_joined_rows_and_does_not_imply_selection() {
+    use crate::accessibility::{AccessibilityNode, AccessibilityRole};
+    use crate::event::EventDispatcher;
+    use crate::platform::{ButtonState, Key, KeyModifiers, PlatformEvent};
+
     for mut theme in [Theme::LIGHT, Theme::DARK] {
         theme.motion = theme.motion.reduced();
         for edges in [(true, true), (true, false), (false, false), (false, true)] {
@@ -242,19 +246,28 @@ fn keyboard_focus_stays_inside_joined_rows_and_does_not_imply_selection() {
                 let bounds = Rect::new(10., 20., 260., 48.);
                 let mut text = TextMeasurer::new();
                 let mut context = EventContext::new(&theme, &theme.typography, &mut text);
-                view.handle_event(
-                    bounds,
-                    &ViewEvent::KeyboardFocusRequested {
-                        bounds: Some(bounds),
-                    },
-                    &mut context,
-                );
+                let mut dispatcher = EventDispatcher::new();
+                let mut node = AccessibilityNode::new(AccessibilityRole::ListItem, bounds);
+                node.focusable = true;
+                node.identity = Some(state.identity());
+                dispatcher.set_accessibility_nodes(&[node]);
+                for event in [
+                    PlatformEvent::Focused(true),
+                    PlatformEvent::PointerMoved { x: 90.0, y: 44.0 },
+                    PlatformEvent::PointerButton { button: PointerButton::Primary, state: ButtonState::Pressed },
+                    PlatformEvent::PointerButton { button: PointerButton::Primary, state: ButtonState::Released },
+                    PlatformEvent::PointerLeft,
+                ] {
+                    dispatcher.dispatch(view.as_ref(), bounds, &event, &mut context);
+                }
+                assert!(state.is_focused(), "a pointer can focus the row");
                 let pointer = paint(view.as_ref(), &theme, true, false);
                 assert!(!pointer.commands().iter().any(|command| matches!(command,
                     DrawCommand::StrokeInsideRoundedCornersRect { color, .. } if *color == theme.button.focus_ring)));
-                view.handle_event(
+                dispatcher.dispatch(
+                    view.as_ref(),
                     bounds,
-                    &ViewEvent::FocusVisibilityChanged { visible: true },
+                    &PlatformEvent::KeyPressed { key: Key::Tab, modifiers: KeyModifiers::default() },
                     &mut context,
                 );
                 let keyboard = paint(view.as_ref(), &theme, true, false);

@@ -946,7 +946,14 @@ impl EventDispatcher {
 
         if let Some(identity) = context.focus_after_layout.take() {
             self.focus_after_layout = Some(identity);
-            if !self.focus_visible {
+            if !self.focus_visible && matches!(
+                event,
+                PlatformEvent::KeyPressed { .. }
+                    | PlatformEvent::ArrowLeft
+                    | PlatformEvent::ArrowRight
+                    | PlatformEvent::Home
+                    | PlatformEvent::End
+            ) {
                 self.focus_visible = true;
                 context.focus_visible = true;
                 result = result.merge(root.handle_event(

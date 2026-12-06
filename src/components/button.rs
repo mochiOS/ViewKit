@@ -1061,8 +1061,10 @@ impl View for Button {
             ViewEvent::KeyboardFocusRequested { bounds: target } => {
                 let focused = self.focusable && target.is_some_and(|target| target == bounds);
                 let mut inner = self.interaction.inner.borrow_mut();
-                let changed = inner.focused != focused;
+                let focus_visible = if focused { context.focus_visible() } else { inner.focus_visible };
+                let changed = inner.focused != focused || inner.focus_visible != focus_visible;
                 inner.focused = focused;
+                inner.focus_visible = focus_visible;
                 if !focused {
                     inner.armed = false;
                     inner.pressed = false;
@@ -1479,19 +1481,38 @@ mod tests {
         let mut text_measurer = TextMeasurer::new();
         let mut event_context =
             EventContext::new(&Theme::LIGHT, &Typography::DEFAULT, &mut text_measurer);
-
-        button.handle_event(
-            bounds,
-            &ViewEvent::FocusVisibilityChanged { visible: false },
+        let mut dispatcher = crate::event::EventDispatcher::new();
+        let mut node = AccessibilityNode::new(AccessibilityRole::Button, bounds);
+        node.focusable = true;
+        dispatcher.set_accessibility_nodes(&[node]);
+        dispatcher.dispatch(
+            &button, bounds, &crate::platform::PlatformEvent::Focused(true), &mut event_context,
+        );
+        dispatcher.dispatch(
+            &button, bounds,
+            &crate::platform::PlatformEvent::PointerMoved { x: 60.0, y: 40.0 },
             &mut event_context,
         );
-        button.handle_event(
-            bounds,
-            &ViewEvent::KeyboardFocusRequested {
-                bounds: Some(bounds),
+        dispatcher.dispatch(
+            &button, bounds,
+            &crate::platform::PlatformEvent::PointerButton {
+                button: PointerButton::Primary,
+                state: crate::platform::ButtonState::Pressed,
             },
             &mut event_context,
         );
+        dispatcher.dispatch(
+            &button, bounds,
+            &crate::platform::PlatformEvent::PointerButton {
+                button: PointerButton::Primary,
+                state: crate::platform::ButtonState::Released,
+            },
+            &mut event_context,
+        );
+        dispatcher.dispatch(
+            &button, bounds, &crate::platform::PlatformEvent::PointerLeft, &mut event_context,
+        );
+        assert!(button.interaction.is_focused());
         drop(event_context);
         let mut pointer_list = DisplayList::new();
         let mut pointer_context = PaintContext::new(
