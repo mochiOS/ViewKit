@@ -1,6 +1,14 @@
 use super::{Color, ControlAppearance, ControlVisualState, CornerRadius, ShadowStyle, Theme};
 use crate::components::{FloatingToolbarStyle, NavigationPresentation};
 
+pub(crate) struct SearchBarTokens {
+    pub height: f32,
+    pub icon_size: f32,
+    pub icon_gap: f32,
+    pub hovered_surface: Option<Color>,
+    pub field: super::TextFieldTokens,
+}
+
 pub(crate) struct ChipTokens {
     pub height: f32,
     pub target: f32,
@@ -118,6 +126,18 @@ pub enum DesignSystem {
 }
 
 impl DesignSystem {
+    pub(crate) fn search_bar(self, theme: &Theme) -> SearchBarTokens {
+        match self {
+            Self::Material3Expressive => super::material3::search_bar(theme),
+            Self::Omochi => SearchBarTokens {
+                height: theme.layout.large_control_height,
+                icon_size: theme.layout.compact_icon_size,
+                icon_gap: theme.spacing.small,
+                hovered_surface: None,
+                field: theme.text_field,
+            },
+        }
+    }
     pub(crate) fn chip(self, theme: &Theme) -> ChipTokens {
         match self {
             Self::Material3Expressive => super::material3::chip(theme),

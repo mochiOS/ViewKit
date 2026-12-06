@@ -137,6 +137,35 @@ pub(super) fn floating_toolbar(
     }
 }
 
+pub(super) fn search_bar(theme: &Theme) -> super::design::SearchBarTokens {
+    let roles = roles(theme.is_dark());
+    // SearchBarTokens 41.1.19. Use the desktop body style with enough height
+    // for the same capsule and leading icon at large accessibility text sizes.
+    let border = if theme.show_button_boundaries { roles.outline } else { Color::TRANSPARENT };
+    super::design::SearchBarTokens {
+        height: 56.0,
+        icon_size: 24.0,
+        icon_gap: 16.0,
+        hovered_surface: Some(roles.on_surface.with_alpha(20).over(roles.container_high)),
+        field: super::TextFieldTokens {
+            background: roles.container_high,
+            disabled_background: roles.on_surface.with_alpha(31),
+            border,
+            hovered_border: border,
+            focused_border: border,
+            foreground: roles.on_surface,
+            leading_foreground: roles.on_surface,
+            placeholder_foreground: roles.on_surface_variant,
+            disabled_foreground: roles.on_surface.with_alpha(97),
+            focus_ring: roles.secondary,
+            horizontal_padding: 16.0,
+            text_offset_y: 0.0,
+            radius: CornerRadius::Full,
+            ..theme.text_field
+        },
+    }
+}
+
 pub(super) fn chip(theme: &Theme) -> super::design::ChipTokens {
     let roles = roles(theme.is_dark());
     // AndroidX ChipsTokens 37.2.1 and the Material elevated chip levels.

@@ -422,3 +422,12 @@ cargo_tests = [
     "components::chip::tests::material_filter_has_separate_visual_and_accessible_bounds",
     "components::chip::tests::input_chip_has_a_single_named_remove_action_and_respects_disabled_state",
 ]
+
+[[rule]]
+id = "material-search-bar"
+title = "Search uses the provider's capsule, search geometry, and ordinary input and submit semantics"
+reference = "https://developer.android.com/reference/kotlin/androidx/compose/material3/DockedSearchBar.composable"
+cargo_tests = [
+    "components::search_bar::tests::material_search_uses_capsule_surface_and_provider_dimensions",
+    "components::search_bar::tests::search_query_uses_text_editing_and_submit_and_disabled_does_not_accept_input",
+]

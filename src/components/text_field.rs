@@ -595,10 +595,6 @@ impl TextFieldSize {
         self.control_size().height(&theme.controls)
     }
 
-    fn horizontal_padding(self, theme: &crate::theme::Theme) -> f32 {
-        theme.text_field.horizontal_padding
-    }
-
     const fn text_role(self) -> TextRole {
         input_text_role(self.control_size())
     }
@@ -692,6 +688,7 @@ pub struct TextField {
     size: TextFieldSize,
     radius: Option<CornerRadius>,
     leading_symbol: Option<SymbolName>,
+    search: bool,
 
     enabled: bool,
     invalid: bool,
@@ -729,6 +726,7 @@ impl TextField {
             size: TextFieldSize::Medium,
             radius: None,
             leading_symbol: None,
+            search: false,
 
             enabled: true,
             invalid: false,
@@ -748,12 +746,31 @@ impl TextField {
             size: TextFieldSize::Medium,
             radius: None,
             leading_symbol: None,
+            search: false,
 
             enabled: true,
             invalid: false,
             secure: false,
             bordered: true,
             on_submit: None,
+        }
+    }
+
+    pub(super) fn search_presentation(mut self) -> Self {
+        self.search = true;
+        self.size(TextFieldSize::Large).leading_symbol(SymbolName::Search)
+    }
+
+    fn tokens(&self, theme: &crate::theme::Theme) -> crate::theme::TextFieldTokens {
+        if self.search { theme.design_system.search_bar(theme).field } else { theme.text_field }
+    }
+
+    fn icon_metrics(&self, theme: &crate::theme::Theme) -> (f32, f32) {
+        if self.search {
+            let tokens = theme.design_system.search_bar(theme);
+            (tokens.icon_size, tokens.icon_gap)
+        } else {
+            (theme.layout.compact_icon_size, theme.spacing.small)
         }
     }
 
@@ -853,33 +870,39 @@ impl TextField {
 
     fn appearance(&self, context: &PaintContext<'_>) -> TextFieldAppearance {
         let interaction = self.interaction.inner.borrow();
+        let tokens = self.tokens(context.theme);
 
         let background = if !interaction.enabled {
-            context.theme.text_field.disabled_background
+            tokens.disabled_background
         } else {
-            context.theme.text_field.background
+            let hover = self.search && context.window_active() && interaction.hovered;
+            if hover {
+                context.theme.design_system.search_bar(context.theme).hovered_surface.unwrap_or(tokens.background)
+            } else {
+                tokens.background
+            }
         };
 
         let border = if !interaction.enabled {
-            context.theme.text_field.border
+            tokens.border
         } else if self.invalid {
-            context.theme.text_field.invalid_border
+            tokens.invalid_border
         } else if !context.window_active() {
-            context.theme.text_field.border
+            tokens.border
         } else if interaction.focused && interaction.focus_visible {
-            context.theme.text_field.focused_border
+            tokens.focused_border
         } else if interaction.hovered || interaction.focused {
-            context.theme.text_field.hovered_border
+            tokens.hovered_border
         } else {
-            context.theme.text_field.border
+            tokens.border
         };
 
         let foreground = if !interaction.enabled {
-            context.theme.text_field.disabled_foreground
+            tokens.disabled_foreground
         } else if interaction.value.is_empty() {
-            context.theme.text_field.placeholder_foreground
+            tokens.placeholder_foreground
         } else {
-            context.theme.text_field.foreground
+            tokens.foreground
         };
 
         TextFieldAppearance {
@@ -963,16 +986,11 @@ impl TextField {
         typography: &Typography,
         font_scale: f32,
     ) -> FieldGeometry {
-        let padding = self
-            .size
-            .horizontal_padding(theme)
-            .min(bounds.size.width.max(0.0) * 0.5);
+        let tokens = self.tokens(theme);
+        let padding = tokens.horizontal_padding.min(bounds.size.width.max(0.0) * 0.5);
         let available = (bounds.size.width - padding * 2.0).max(0.0);
-        let icon_size = theme
-            .layout
-            .compact_icon_size
-            .min(available)
-            .min(bounds.size.height.max(0.0));
+        let (icon_size, icon_gap) = self.icon_metrics(theme);
+        let icon_size = icon_size.min(available).min(bounds.size.height.max(0.0));
         let symbol = self.leading_symbol.map(|_| {
             Rect::new(
                 bounds.origin.x + padding,
@@ -982,7 +1000,7 @@ impl TextField {
             )
         });
         let leading = if symbol.is_some() {
-            (icon_size + theme.spacing.small).min(available)
+            (icon_size + icon_gap).min(available)
         } else {
             0.0
         };
@@ -997,7 +1015,7 @@ impl TextField {
             ),
             style,
             font_scale,
-            theme.text_field.text_offset_y,
+            tokens.text_offset_y,
         );
         let line_height = text.size.height;
         let top = text
@@ -1020,7 +1038,8 @@ impl TextField {
 
     fn leading_inset(&self, theme: &crate::theme::Theme) -> f32 {
         if self.leading_symbol.is_some() {
-            theme.layout.compact_icon_size + theme.spacing.small
+            let (size, gap) = self.icon_metrics(theme);
+            size + gap
         } else {
             0.0
         }
@@ -1049,12 +1068,19 @@ impl View for TextField {
         let measured_text =
             text.measure_unbounded_with_typography(context.text_measurer, context.typography);
 
-        let width = (measured_text.width
-            + self.size.horizontal_padding(context.theme) * 2.0
-            + self.leading_inset(context.theme))
-        .max(context.theme.text_field.min_width);
-
-        constraints.constrain(Size::new(width, self.size.height(context.theme)))
+        let tokens = self.tokens(context.theme);
+        let width = (measured_text.width + tokens.horizontal_padding * 2.0
+            + self.leading_inset(context.theme)).max(tokens.min_width);
+        let height = if self.search {
+            super::SearchBar::preferred_height(
+                context.theme,
+                self.size.text_style(context.typography).line_height,
+                context.text_measurer.font_scale(),
+            )
+        } else {
+            self.size.height(context.theme)
+        };
+        constraints.constrain(Size::new(width, height))
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
@@ -1130,9 +1156,10 @@ impl View for TextField {
         accessibility.identity = Some(self.interaction.identity);
         context.record_accessibility(accessibility);
 
-        let radius = self.radius.unwrap_or(context.theme.text_field.radius);
+        let tokens = self.tokens(context.theme);
+        let radius = self.radius.unwrap_or(tokens.radius);
         if self.bordered && focused && self.interaction.inner.borrow().focus_visible {
-            let ring_width = context.theme.text_field.focus_ring_width;
+            let ring_width = tokens.focus_ring_width;
 
             let radius =
                 radius.resolve(&context.theme.radius, bounds.size.width, bounds.size.height);
@@ -1145,7 +1172,7 @@ impl View for TextField {
             );
 
             Rectangle::new()
-                .color(RectangleColor::Custom(context.theme.text_field.focus_ring))
+                .color(RectangleColor::Custom(tokens.focus_ring))
                 .radius(CornerRadius::Custom(radius + ring_width))
                 .shadow(ShadowStyle::None)
                 .border(BorderStyle::None)
@@ -1159,7 +1186,7 @@ impl View for TextField {
                 .shadow(ShadowStyle::None)
                 .border(BorderStyle::custom(
                     appearance.border,
-                    context.theme.text_field.stroke_width,
+                    tokens.stroke_width,
                 ))
                 .paint(bounds, context);
         }
@@ -1191,9 +1218,9 @@ impl View for TextField {
             Icon::new(symbol)
                 .size(icon_bounds.size.width)
                 .color(if self.enabled {
-                    context.theme.text_field.leading_foreground
+                    tokens.leading_foreground
                 } else {
-                    context.theme.text_field.disabled_foreground
+                    tokens.disabled_foreground
                 })
                 .paint(icon_bounds, context);
         }
@@ -1319,8 +1346,8 @@ impl View for TextField {
 
                     context.display_list.push(DrawCommand::FillRoundedRect {
                         rect: selection_bounds,
-                        radius: context.theme.text_field.selection_radius,
-                        color: context.theme.text_field.selection,
+                        radius: tokens.selection_radius,
+                        color: tokens.selection,
                     });
 
                     context.display_list.push(DrawCommand::PopClip);
@@ -1354,7 +1381,7 @@ impl View for TextField {
                                 right - left,
                                 text_bounds.size.height,
                             ),
-                            radius: context.theme.text_field.selection_radius,
+                            radius: tokens.selection_radius,
                             color: context.theme.colors.accent_soft,
                         });
                         context.display_list.push(DrawCommand::PopClip);
@@ -1501,7 +1528,7 @@ impl View for TextField {
 
         let radius = self
             .radius
-            .unwrap_or(context.theme.text_field.radius)
+            .unwrap_or(self.tokens(context.theme).radius)
             .resolve(&context.theme.radius, bounds.size.width, bounds.size.height);
         let enabled_changed = self.interaction.set_enabled(self.enabled);
 
