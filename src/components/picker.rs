@@ -14,7 +14,8 @@ use super::{Button, ButtonInteractionState, ButtonStyle, Icon, SymbolName, Text,
 
 pub struct Picker {
     size: crate::theme::ControlSize,
-    label: String,
+    label: RefCell<String>,
+    accessibility_label: Option<String>,
     enabled: bool,
     toolbar: bool,
     radius: Option<CornerRadius>,
@@ -35,7 +36,8 @@ impl Picker {
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             size: crate::theme::ControlSize::Medium,
-            label: label.into(),
+            label: RefCell::new(label.into()),
+            accessibility_label: None,
             enabled: true,
             toolbar: false,
             radius: None,
@@ -43,6 +45,20 @@ impl Picker {
             options: Vec::new(),
             active_request: Cell::new(None),
         }
+    }
+
+    /// Updates the selected label while keeping this control's focus and menu state.
+    pub fn set_label(&self, label: &str) {
+        let mut current = self.label.borrow_mut();
+        if current.as_str() != label {
+            label.clone_into(&mut current);
+        }
+    }
+
+    /// Names the field separately from its current selection.
+    pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
     }
 
     /// Uses the standard ghost treatment for toolbar/status-bar selectors.
@@ -94,6 +110,7 @@ impl Picker {
         }
         let request_id = ContextMenuRequest::next_id();
         self.active_request.set(Some(request_id));
+        let label = self.label.borrow();
         context.show_context_menu(ContextMenuRequest {
             request_id,
             position: Point::new(bounds.origin.x, bounds.origin.y + bounds.size.height),
@@ -105,7 +122,7 @@ impl Picker {
                     command_id: u32::try_from(index + 1).unwrap_or(u32::MAX),
                     label: option.label.clone(),
                     enabled: option.enabled,
-                    checked: option.label == self.label,
+                    checked: option.label == label.as_str(),
                     destructive: false,
                     separator: false,
                 })
@@ -114,6 +131,7 @@ impl Picker {
     }
 
     fn button(&self, theme: &Theme) -> Button {
+        let label = self.label.borrow();
         let foreground = if self.enabled {
             theme.picker.foreground
         } else {
@@ -138,9 +156,10 @@ impl Picker {
             .alignment(ZStackAlignment::Leading)
             .enabled(self.enabled)
             .accessibility_role(AccessibilityRole::ComboBox)
-            .accessibility_label(self.label.clone())
+            .accessibility_label(self.accessibility_label.as_deref().unwrap_or(label.as_str()))
+            .accessibility_value_option(self.accessibility_label.as_ref().map(|_| label.clone()))
             .content(PickerContent {
-                label: self.label.clone(),
+                label: label.clone(),
                 size: self.size,
                 enabled: self.enabled,
                 toolbar: self.toolbar,
@@ -242,8 +261,9 @@ impl View for PickerContent {
 
 impl View for Picker {
     fn first_baseline(&self, size: Size, context: &mut MeasureContext<'_>) -> Option<f32> {
+        let label = self.label.borrow();
         let content = PickerContent {
-            label: self.label.clone(),
+            label: label.clone(),
             size: self.size,
             enabled: self.enabled,
             toolbar: self.toolbar,
@@ -254,7 +274,7 @@ impl View for Picker {
             context.typography,
             context.text_measurer.font_scale(),
         );
-        Text::styled(&self.label, input_text_role(self.size))
+        Text::styled(label.as_str(), input_text_role(self.size))
             .first_baseline(text.size, context)
             .map(|baseline| baseline + text.origin.y)
     }
