@@ -387,6 +387,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "desktop-scrollbar-gutter"
+title = "A stable vertical scrollbar gutter preserves content geometry and separates its pointer target"
+reference = "https://m3.material.io/foundations/desktop/components"
+cargo_tests = [
+    "components::scroll::tests::stable_gutter_keeps_content_and_scrollbar_targets_apart",
+    "components::scroll::tests::two_axis_scroll_uses_the_narrower_viewport_and_hidden_bars_reclaim_it",
+]
+
+[[rule]]
 id = "remaining-expressive-components"
 title = "All in-scope Expressive component variants meet their shape, motion, and interaction requirements"
 reference = "https://m3.material.io/components"

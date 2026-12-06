@@ -11,6 +11,8 @@ use crate::platform::{Key, PointerButton};
 use crate::theme::ScrollBarTokens;
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
+const SCROLLBAR_POINTER_SLOP: f32 = 4.0;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScrollAxis {
     Horizontal,
@@ -189,6 +191,7 @@ pub struct Scroll {
     state: ScrollState,
     axis: ScrollAxis,
     scrollbar_visibility: ScrollBarVisibility,
+    reserves_vertical_scrollbar_space: bool,
     content: Option<StackChild>,
 }
 
@@ -198,6 +201,7 @@ impl Scroll {
             state,
             axis: ScrollAxis::Vertical,
             scrollbar_visibility: ScrollBarVisibility::Automatic,
+            reserves_vertical_scrollbar_space: false,
             content: None,
         }
     }
@@ -211,6 +215,14 @@ impl Scroll {
     pub fn scrollbar(mut self, visibility: ScrollBarVisibility) -> Self {
         self.scrollbar_visibility = visibility;
 
+        self
+    }
+
+    /// Keeps content clear of the vertical scrollbar, including its pointer target.
+    /// An automatic scrollbar keeps its space even when the content fits.
+    /// Explicitly hiding scrollbars removes the reserved space.
+    pub fn reserve_vertical_scrollbar_space(mut self) -> Self {
+        self.reserves_vertical_scrollbar_space = true;
         self
     }
 
@@ -255,6 +267,27 @@ impl Scroll {
         Self::new(ScrollState::new())
             .axis(ScrollAxis::Both)
             .content(content)
+    }
+
+    fn content_viewport(&self, bounds: Rect, tokens: ScrollBarTokens) -> Rect {
+        let thickness = finite_positive(tokens.thickness);
+        if !self.reserves_vertical_scrollbar_space
+            || !self.axis.allows_vertical()
+            || self.scrollbar_visibility == ScrollBarVisibility::Hidden
+            || thickness == 0.0
+        {
+            return bounds;
+        }
+        let track_and_target = thickness
+            + finite_non_negative(tokens.inset)
+            + finite_non_negative(tokens.horizontal_offset)
+            + SCROLLBAR_POINTER_SLOP;
+        Rect::new(
+            bounds.origin.x,
+            bounds.origin.y,
+            (bounds.size.width - track_and_target).max(0.0),
+            bounds.size.height,
+        )
     }
 
     fn content_constraints(&self, viewport_size: Size) -> Constraints {
@@ -354,11 +387,12 @@ impl Scroll {
     fn paint_scrollbars(
         &self,
         bounds: Rect,
+        viewport: Rect,
         content_size: Size,
         offset: Point,
         context: &mut PaintContext<'_>,
     ) {
-        let horizontal_overflow = content_size.width > bounds.size.width;
+        let horizontal_overflow = content_size.width > viewport.size.width;
 
         let vertical_overflow = content_size.height > bounds.size.height;
 
@@ -387,10 +421,10 @@ impl Scroll {
 
         if show_horizontal {
             paint_horizontal_scrollbar(
-                bounds,
+                viewport,
                 content_size,
                 offset,
-                show_vertical,
+                show_vertical && viewport == bounds,
                 tokens,
                 context,
             );
@@ -400,6 +434,7 @@ impl Scroll {
     fn handle_vertical_scrollbar(
         &self,
         bounds: Rect,
+        viewport_width: f32,
         content_size: Size,
         offset: Point,
         event: &ViewEvent,
@@ -412,7 +447,7 @@ impl Scroll {
         let horizontal_visible = self.axis.allows_horizontal()
             && self
                 .scrollbar_visibility
-                .should_show(content_size.width > bounds.size.width);
+                .should_show(content_size.width > viewport_width);
         let vertical_visible = self
             .scrollbar_visibility
             .should_show(content_size.height > bounds.size.height);
@@ -435,7 +470,11 @@ impl Scroll {
             ViewEvent::PointerPressed {
                 position,
                 button: PointerButton::Primary,
-            } if geometry.track.expanded(4.0).contains(*position) => {
+            } if geometry
+                .track
+                .expanded(SCROLLBAR_POINTER_SLOP)
+                .contains(*position) =>
+            {
                 let grab_offset = if geometry.thumb.contains(*position) {
                     position.y - geometry.thumb.origin.y
                 } else {
@@ -493,13 +532,14 @@ impl Scroll {
     fn handle_keyboard_scroll(
         &self,
         bounds: Rect,
+        viewport_size: Size,
         content_size: Size,
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
         let line = context.theme.layout.compact_control_height;
-        let page_x = bounds.size.width.max(line);
-        let page_y = bounds.size.height.max(line);
+        let page_x = viewport_size.width.max(line);
+        let page_y = viewport_size.height.max(line);
         let previous = self.state.offset();
 
         match event {
@@ -529,12 +569,12 @@ impl Scroll {
             }
             ViewEvent::End | ViewEvent::KeyPressed { key: Key::End, .. } => self.state.set_offset(
                 if self.axis.allows_horizontal() {
-                    (content_size.width - page_x).max(0.0)
+                    (content_size.width - viewport_size.width).max(0.0)
                 } else {
                     0.0
                 },
                 if self.axis.allows_vertical() {
-                    (content_size.height - page_y).max(0.0)
+                    (content_size.height - viewport_size.height).max(0.0)
                 } else {
                     0.0
                 },
@@ -544,7 +584,7 @@ impl Scroll {
 
         let current = self
             .state
-            .clamp_offset(self.axis, bounds.size, content_size);
+            .clamp_offset(self.axis, viewport_size, content_size);
         if current == previous {
             return EventResult::Ignored;
         }
@@ -587,6 +627,7 @@ impl View for Scroll {
             return;
         };
 
+        let viewport = self.content_viewport(bounds, context.theme.scrollbar);
         let content_size = {
             let mut measure_context = MeasureContext {
                 theme: context.theme,
@@ -594,15 +635,15 @@ impl View for Scroll {
                 text_measurer: &mut *context.text_measurer,
             };
 
-            self.measure_content_size(content, bounds.size, &mut measure_context)
+            self.measure_content_size(content, viewport.size, &mut measure_context)
         };
 
         self.state
-            .remember_layout(self.axis, bounds.size, content_size);
+            .remember_layout(self.axis, viewport.size, content_size);
 
         let offset = self
             .state
-            .clamp_offset(self.axis, bounds.size, content_size);
+            .clamp_offset(self.axis, viewport.size, content_size);
 
         let content_bounds = Rect::new(
             bounds.origin.x - offset.x,
@@ -615,9 +656,17 @@ impl View for Scroll {
             .display_list
             .push(DrawCommand::PushClip { rect: bounds });
 
+        if viewport != bounds {
+            context
+                .display_list
+                .push(DrawCommand::PushClip { rect: viewport });
+        }
         content.paint(content_bounds, context);
+        if viewport != bounds {
+            context.display_list.push(DrawCommand::PopClip);
+        }
 
-        self.paint_scrollbars(bounds, content_size, offset, context);
+        self.paint_scrollbars(bounds, viewport, content_size, offset, context);
 
         context.display_list.push(DrawCommand::PopClip);
     }
@@ -646,14 +695,21 @@ impl View for Scroll {
             return EventResult::Ignored;
         };
 
-        let content_size = self.content_size_for_event(content, bounds, context);
+        let viewport = self.content_viewport(bounds, context.theme.scrollbar);
+        let content_size = self.content_size_for_event(content, viewport, context);
 
         let offset = self
             .state
-            .clamp_offset(self.axis, bounds.size, content_size);
+            .clamp_offset(self.axis, viewport.size, content_size);
 
-        let scrollbar_result =
-            self.handle_vertical_scrollbar(bounds, content_size, offset, event, context);
+        let scrollbar_result = self.handle_vertical_scrollbar(
+            bounds,
+            viewport.size.width,
+            content_size,
+            offset,
+            event,
+            context,
+        );
         if scrollbar_result.is_consumed() {
             return scrollbar_result;
         }
@@ -666,7 +722,7 @@ impl View for Scroll {
         );
 
         if let ViewEvent::PointerMoved { position } = event
-            && !bounds.contains(*position)
+            && !viewport.contains(*position)
         {
             return content.handle_event(content_bounds, &ViewEvent::PointerLeft, context);
         }
@@ -675,13 +731,18 @@ impl View for Scroll {
             return EventResult::Ignored;
         }
 
-        let child_result = content.handle_event(content_bounds, event, context);
+        let child_result = if event.requires_broadcast() || event.is_inside(viewport) {
+            content.handle_event(content_bounds, event, context)
+        } else {
+            EventResult::Ignored
+        };
 
         if child_result.is_consumed() {
             return child_result;
         }
 
-        let keyboard_result = self.handle_keyboard_scroll(bounds, content_size, event, context);
+        let keyboard_result =
+            self.handle_keyboard_scroll(bounds, viewport.size, content_size, event, context);
         if keyboard_result.is_consumed() {
             return keyboard_result;
         }
@@ -717,7 +778,7 @@ impl View for Scroll {
 
         let current_offset = self
             .state
-            .clamp_offset(self.axis, bounds.size, content_size);
+            .clamp_offset(self.axis, viewport.size, content_size);
 
         if current_offset == previous_offset {
             return EventResult::Ignored;
@@ -998,6 +1059,167 @@ mod tests {
         assert_eq!(state.vertical_drag_offset(), Some(7.0));
         assert!(state.end_vertical_drag());
         assert!(!state.end_vertical_drag());
+    }
+
+    #[derive(Default)]
+    struct Record(Rc<RefCell<Vec<(Rect, bool)>>>);
+
+    impl View for Record {
+        fn measure(&self, constraints: Constraints, _cx: &mut MeasureContext<'_>) -> Size {
+            constraints.constrain(Size::new(260.0, 340.0))
+        }
+
+        fn paint(&self, bounds: Rect, _cx: &mut PaintContext<'_>) {
+            self.0.borrow_mut().push((bounds, false));
+        }
+
+        fn handle_event(
+            &self,
+            bounds: Rect,
+            event: &ViewEvent,
+            _cx: &mut EventContext<'_>,
+        ) -> EventResult {
+            if matches!(event, ViewEvent::PointerPressed { .. }) {
+                self.0.borrow_mut().push((bounds, true));
+                return EventResult::Consumed;
+            }
+            EventResult::Ignored
+        }
+    }
+
+    #[test]
+    fn stable_gutter_keeps_content_and_scrollbar_targets_apart() {
+        use crate::draw_command::DisplayList;
+
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let state = ScrollState::new();
+            let content = Record::default();
+            let observed = content.0.clone();
+            let scroll = Scroll::new(state.clone())
+                .reserve_vertical_scrollbar_space()
+                .content(content);
+            let bounds = Rect::new(8., 12., 200., 110.);
+            let viewport = scroll.content_viewport(bounds, theme.scrollbar);
+            assert!(viewport.size.width < bounds.size.width);
+            let wider = Rect::new(8., 12., bounds.size.width, 420.);
+            assert_eq!(
+                scroll.content_viewport(wider, theme.scrollbar).size.width,
+                viewport.size.width
+            );
+            let geometry = vertical_scrollbar_geometry(
+                bounds,
+                Size::new(viewport.size.width, 340.),
+                Point::new(0., 0.),
+                false,
+                theme.scrollbar,
+            )
+            .unwrap();
+            assert!(
+                viewport.origin.x + viewport.size.width
+                    <= geometry.track.origin.x - SCROLLBAR_POINTER_SLOP
+            );
+
+            let mut fonts = TextMeasurer::new();
+            let mut list = DisplayList::new();
+            scroll.paint(
+                bounds,
+                &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut fonts),
+            );
+            assert!(
+                list.commands().iter().any(
+                    |draw| matches!(draw, DrawCommand::PushClip { rect } if *rect == viewport)
+                )
+            );
+            let event = |position| ViewEvent::PointerPressed {
+                position,
+                button: PointerButton::Primary,
+            };
+            let mut cx = EventContext::new(&theme, &theme.typography, &mut fonts);
+            let content_point = Point::new(viewport.origin.x + viewport.size.width - 2., 30.);
+            assert!(
+                scroll
+                    .handle_event(bounds, &event(content_point), &mut cx)
+                    .is_consumed()
+            );
+            let width_before_wheel = observed.borrow()[0].0.size.width;
+            assert_eq!(observed.borrow()[1], (observed.borrow()[0].0, true));
+
+            let gutter = Point::new(bounds.origin.x + bounds.size.width - 1., 30.);
+            assert!(
+                !scroll
+                    .handle_event(bounds, &event(gutter), &mut cx)
+                    .is_consumed()
+            );
+            assert!(
+                scroll
+                    .handle_event(
+                        bounds,
+                        &ViewEvent::Scroll {
+                            position: gutter,
+                            delta_x: 0.,
+                            delta_y: 20.
+                        },
+                        &mut cx
+                    )
+                    .is_consumed()
+            );
+            assert_eq!(state.offset_y(), 20.);
+            assert_eq!(width_before_wheel, viewport.size.width);
+            assert!(
+                scroll
+                    .handle_event(
+                        bounds,
+                        &event(Point::new(
+                            geometry.track.origin.x + 1.,
+                            geometry.track.origin.y + 5.
+                        )),
+                        &mut cx
+                    )
+                    .is_consumed()
+            );
+            scroll.handle_event(
+                bounds,
+                &ViewEvent::PointerMoved {
+                    position: Point::new(geometry.track.origin.x, 200.),
+                },
+                &mut cx,
+            );
+            assert_eq!(state.offset_y(), geometry.maximum_offset);
+            assert_eq!(observed.borrow().len(), 2);
+        }
+    }
+
+    #[test]
+    fn two_axis_scroll_uses_the_narrower_viewport_and_hidden_bars_reclaim_it() {
+        let theme = Theme::MATERIAL_LIGHT;
+        let bounds = Rect::new(8., 12., 200., 110.);
+        let state = ScrollState::new();
+        let scroll = Scroll::new(state.clone())
+            .axis(ScrollAxis::Both)
+            .reserve_vertical_scrollbar_space()
+            .content(Record::default());
+        let viewport = scroll.content_viewport(bounds, theme.scrollbar);
+        let mut fonts = TextMeasurer::new();
+        let mut cx = EventContext::new(&theme, &theme.typography, &mut fonts);
+        assert!(
+            scroll
+                .handle_event(bounds, &ViewEvent::End, &mut cx)
+                .is_consumed()
+        );
+        assert_eq!(state.offset_x(), 260. - viewport.size.width);
+        assert_eq!(state.offset_y(), 340. - bounds.size.height);
+        assert_eq!(
+            scroll
+                .scrollbar(ScrollBarVisibility::Hidden)
+                .content_viewport(bounds, theme.scrollbar),
+            bounds
+        );
+        assert_eq!(
+            Scroll::horizontal(Record::default())
+                .reserve_vertical_scrollbar_space()
+                .content_viewport(bounds, theme.scrollbar),
+            bounds
+        );
     }
 
     #[test]
