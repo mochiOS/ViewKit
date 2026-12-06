@@ -595,6 +595,14 @@ impl TextFieldSize {
         self.control_size().height(&theme.controls)
     }
 
+    fn preferred_height(self, context: &MeasureContext<'_>) -> f32 {
+        let style = self.text_style(context.typography);
+        let font_size = super::text::resolved_font_size(style.size);
+        let line_height = super::text::resolved_line_height(font_size, style.line_height);
+        let added_scale = (context.text_measurer.font_scale() - 1.0).max(0.0);
+        self.height(context.theme) + line_height * added_scale
+    }
+
     const fn text_role(self) -> TextRole {
         input_text_role(self.control_size())
     }
@@ -641,7 +649,7 @@ impl View for TextFieldLabel {
             .measure(constraints, context);
         constraints.constrain(Size::new(
             text.width,
-            text.height.max(self.size.height(context.theme)),
+            text.height.max(self.size.preferred_height(context)),
         ))
     }
 
@@ -1089,7 +1097,7 @@ impl View for TextField {
                 context.text_measurer.font_scale(),
             )
         } else {
-            self.size.height(context.theme)
+            self.size.preferred_height(context)
         };
         constraints.constrain(Size::new(width, height))
     }
@@ -2342,6 +2350,42 @@ mod tests {
         drop(field);
         drop(state);
         assert_erased();
+    }
+
+    #[test]
+    fn scaled_standard_fields_measure_the_full_input_line_and_keep_the_label_aligned() {
+        use crate::theme::Theme;
+        use crate::typography::TextMeasurer;
+
+        let constraints = Constraints::loose(Size::new(360.0, 120.0));
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK, Theme::LIGHT] {
+            for size in [TextFieldSize::Small, TextFieldSize::Medium, TextFieldSize::Large, TextFieldSize::Touch] {
+                let state = TextFieldInteractionState::new();
+                state.set_value("Ag 日本語");
+                let field = TextField::with_interaction(state).size(size);
+                let label = field.label("Ag 日本語");
+                let mut measurer = TextMeasurer::new();
+                let mut context = MeasureContext {
+                    theme: &theme, typography: &theme.typography, text_measurer: &mut measurer,
+                };
+                let original = field.measure(constraints, &mut context);
+                assert_eq!(original.height, size.control_size().height(&theme.controls));
+
+                context.text_measurer.set_font_scale(2.0);
+                let enlarged = field.measure(constraints, &mut context);
+                assert!(enlarged.height > original.height, "scaled {size:?} field kept its original height");
+                assert_eq!(label.measure(constraints, &mut context).height, enlarged.height);
+                let geometry = field.geometry(
+                    Rect::new(0.0, 0.0, enlarged.width, enlarged.height),
+                    &theme, &theme.typography, context.text_measurer.font_scale(),
+                );
+                assert_eq!(geometry.viewport, geometry.text, "scaled {size:?} input line was clipped");
+                assert_eq!(
+                    field.first_baseline(enlarged, &mut context),
+                    label.first_baseline(enlarged, &mut context),
+                );
+            }
+        }
     }
 
     #[test]
