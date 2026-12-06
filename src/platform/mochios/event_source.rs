@@ -4,7 +4,9 @@ pub(super) fn compositor_event(bytes: &[u8]) -> bool {
     let Some(kind) = bytes.get(..4) else {
         return false;
     };
-    matches!(u32::from_le_bytes(kind.try_into().unwrap()), 2..=15)
+    use mochios_viewkit_gpu_protocol::window_management::EVENT_TOUCH_CONTACT;
+
+    matches!(u32::from_le_bytes(kind.try_into().unwrap()), 2..=15 | EVENT_TOUCH_CONTACT)
 }
 pub(super) fn accepts(sender: u64, compositor: u64, bytes: &[u8]) -> bool {
     !compositor_event(bytes) || (sender != 0 && sender == compositor)
@@ -28,6 +30,16 @@ mod tests {
         assert!(!accepts(2, 1, &bytes));
         assert!(accepts(1, 1, &bytes));
     }
+    #[test]
+    fn native_touch_requires_the_connected_compositor_even_when_truncated() {
+        use mochios_viewkit_gpu_protocol::window_management::EVENT_TOUCH_CONTACT;
+
+        let wire = EVENT_TOUCH_CONTACT.to_le_bytes();
+        assert!(!accepts(0, 1, &wire));
+        assert!(!accepts(2, 1, &wire));
+        assert!(accepts(1, 1, &wire));
+    }
+
     #[test]
     fn legacy_pointer_events_have_no_interaction_serial() {
         let mut receive_buffer = [255u8; 64];

@@ -8,6 +8,7 @@ use cosmic_text::{
 };
 use mochi_user_platform::memory_object;
 use mochi_user_syscall as syscall;
+use mochios_viewkit_gpu_protocol::window_management::{EVENT_TOUCH_CONTACT, TouchContact};
 use tiny_skia::{
     BlendMode, FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
     Rect as SkiaRect, Stroke, Transform,
@@ -1020,6 +1021,24 @@ where
         // Drop attached owners normally, before any platform callback sees a
         // forged window event. Numeric surface tokens do not prove a sender.
         if !event_source::accepts(sender, compositor, &event[..message_len]) {
+            return Ok(());
+        }
+        if event[..message_len].starts_with(&EVENT_TOUCH_CONTACT.to_le_bytes()) {
+            let Some(contact) = TouchContact::decode(&event[..message_len]) else {
+                return Ok(());
+            };
+            if !handles.as_mut_slice().is_empty() {
+                return Ok(());
+            }
+            if let Some(state) = windows
+                .iter_mut()
+                .find(|state| state.surface.token() == contact.surface)
+            {
+                self.flush_pending_pointer_motion(state);
+                self.metrics.input_events = self.metrics.input_events.saturating_add(1);
+                let event = super::touch::platform_event(contact, state.window.viewport().scale_factor);
+                self.app.handle_event(event, &state.window);
+            }
             return Ok(());
         }
         if &event[..message_len] == b"VKUIWAKE00000000" && handles.as_mut_slice().is_empty() {

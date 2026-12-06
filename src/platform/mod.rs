@@ -1,6 +1,8 @@
 pub mod clipboard;
 mod event;
 mod font;
+#[cfg(any(test, target_os = "mochios"))]
+mod touch;
 pub mod input_method;
 mod window;
 
