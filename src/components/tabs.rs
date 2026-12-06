@@ -29,6 +29,7 @@ struct TabItem {
     interaction: ButtonInteractionState,
     close: Option<Rc<RefCell<Box<dyn FnMut()>>>>,
     close_interaction: ButtonInteractionState,
+    close_label: Option<String>,
 }
 
 const INDICATOR_DEFORMATION_ALLOWANCE: f32 = 34.0;
@@ -274,17 +275,28 @@ impl Tabs {
     }
     /// 標準の閉じるボタン付きタブを追加します。閉じる操作は選択を変更しません。
     pub fn closable_item(
-        mut self,
+        self,
         value: usize,
         label: impl Into<String>,
         on_close: impl FnMut() + 'static,
     ) -> Self {
+        let label = label.into();
+        let close_label = format!("Close {label}");
+        self.closable_item_with_accessibility_label(value, label, close_label, on_close)
+    }
+
+    /// Adds a closable tab with an application-supplied name for its close action.
+    pub fn closable_item_with_accessibility_label(
+        mut self,
+        value: usize,
+        label: impl Into<String>,
+        close_label: impl Into<String>,
+        on_close: impl FnMut() + 'static,
+    ) -> Self {
         self = self.item(value, label);
-        self.items
-            .iter_mut()
-            .find(|item| item.value == value)
-            .unwrap()
-            .close = Some(Rc::new(RefCell::new(Box::new(on_close))));
+        let item = self.items.iter_mut().find(|item| item.value == value).unwrap();
+        item.close = Some(Rc::new(RefCell::new(Box::new(on_close))));
+        item.close_label = Some(close_label.into());
         self
     }
     pub fn item(mut self, value: usize, label: impl Into<String>) -> Self {
@@ -304,6 +316,7 @@ impl Tabs {
             enabled: true,
             interaction,
             close_interaction,
+            close_label: None,
             close: None,
         });
         self.restore_document_order();
@@ -327,6 +340,7 @@ impl Tabs {
             enabled: false,
             interaction,
             close_interaction,
+            close_label: None,
             close: None,
         });
         self.restore_document_order();
@@ -467,7 +481,7 @@ impl Tabs {
             .content_padding(false)
             .style(ButtonStyle::Ghost)
             .enabled(self.enabled && item.enabled)
-            .accessibility_label(format!("Close {}", item.label))
+            .accessibility_label(item.close_label.as_deref().unwrap_or("Close"))
             .content(Icon::new(SymbolName::X).size(Theme::current().layout.compact_icon_size))
             .on_click(move || {
                 if let Some(close) = &close {
@@ -1245,6 +1259,25 @@ mod tests {
             );
             assert!(tabs.show_close(&tabs.items[0]));
         }
+    }
+
+    #[test]
+    fn closable_tabs_can_use_an_application_supplied_action_name() {
+        let state = State::new(1);
+        let theme = Theme::MATERIAL_LIGHT;
+        let mut text = TextMeasurer::new();
+        let mut display = DisplayList::new();
+        let mut nodes = Vec::new();
+        let bounds = Rect::new(0.0, 0.0, 430.0, theme.tabs.height);
+        Tabs::new(state.binding())
+            .compact_style()
+            .closable_item_with_accessibility_label(1, "検索結果", "検索結果を閉じる", || {})
+            .closable_item(2, "Reference", || {})
+            .paint(bounds, &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                .with_accessibility_nodes(&mut nodes));
+        assert!(nodes.iter().any(|n| n.label.as_deref() == Some("検索結果を閉じる")));
+        assert!(nodes.iter().any(|n| n.label.as_deref() == Some("Close Reference")));
+        assert!(!nodes.iter().any(|n| n.label.as_deref() == Some("Close 検索結果")));
     }
 
     #[test]
