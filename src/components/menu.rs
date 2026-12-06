@@ -5,6 +5,7 @@ use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Rect, Size};
 use crate::layout::{IntoStackChild, StackAlignment, StackGap, ViewExt};
+use crate::platform::Key;
 use crate::theme::{Color, ShadowStyle, Theme};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
@@ -363,34 +364,25 @@ impl View for Menu {
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
-        if self.compact {
-            if let ViewEvent::KeyPressed {
-                key: crate::platform::Key::ArrowDown | crate::platform::Key::ArrowUp,
-                ..
-            } = event
-            {
-                let enabled = &self.enabled_items;
-                if !enabled.is_empty() {
-                    let current = enabled
-                        .iter()
-                        .position(ButtonInteractionState::is_focused);
-                    let down = matches!(
-                        event,
-                        ViewEvent::KeyPressed {
-                            key: crate::platform::Key::ArrowDown,
-                            ..
-                        }
-                    );
-                    let next = match current {
-                        Some(i) if down => (i + 1) % enabled.len(),
-                        Some(i) => (i + enabled.len() - 1) % enabled.len(),
-                        None if down => 0,
-                        None => enabled.len() - 1,
-                    };
-                    context.request_keyboard_focus_after_layout(enabled[next].identity());
-                }
-                return EventResult::Consumed;
-            }
+        let enabled = &self.enabled_items;
+        if let ViewEvent::KeyPressed {
+            key: key @ (Key::ArrowDown | Key::ArrowUp | Key::Home | Key::End),
+            modifiers,
+        } = event
+            && modifiers.bits() == 0
+            && !enabled.is_empty()
+        {
+            let count = enabled.len();
+            let current = enabled.iter().position(ButtonInteractionState::is_focused);
+            let next = match key {
+                Key::ArrowDown => current.map_or(0, |index| (index + 1) % count),
+                Key::ArrowUp => current.map_or(count - 1, |index| (index + count - 1) % count),
+                Key::Home => 0,
+                Key::End => count - 1,
+                _ => unreachable!("only menu navigation keys reach this branch"),
+            };
+            context.request_keyboard_focus_after_layout(enabled[next].identity());
+            return EventResult::Consumed;
         }
         if self.compact {
             Padding::all(context.theme.menu.compact_padding)
@@ -442,6 +434,82 @@ mod compact_tests {
         assert!(rows[0].bounds.size.height > rows[1].bounds.size.height);
         assert!(rows[0].bounds.origin.y + rows[0].bounds.size.height < rows[1].bounds.origin.y);
         assert!(rows[1].bounds.origin.y + rows[1].bounds.size.height <= large.height);
+    }
+
+    #[test]
+    fn menu_keyboard_traverses_enabled_actions_at_both_densities() {
+        use crate::draw_command::DisplayList;
+        use crate::event::EventDispatcher;
+        use crate::platform::PlatformEvent;
+
+        for compact in [false, true] {
+            for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+                let first = ButtonInteractionState::new();
+                let last = ButtonInteractionState::new();
+                let activated = Rc::new(Cell::new(false));
+                let activated_by_last = Rc::clone(&activated);
+                let menu = if compact {
+                    Menu::new().compact()
+                } else {
+                    Menu::new()
+                }
+                    .item(MenuItem::with_interaction("Open", first.clone()))
+                    .item(MenuItem::new("Unavailable").enabled(false).on_select(|| {
+                        panic!("A disabled menu action received keyboard activation");
+                    }))
+                    .separator()
+                    .item(MenuItem::with_interaction("保存", last.clone()).on_select(move || {
+                        activated_by_last.set(true);
+                    }));
+                let mut text = TextMeasurer::new();
+                let size = menu.measure(
+                    Constraints::loose(Size::new(260.0, 400.0)),
+                    &mut MeasureContext {
+                        theme: &theme,
+                        typography: &theme.typography,
+                        text_measurer: &mut text,
+                    },
+                );
+                let bounds = Rect::new(0.0, 0.0, size.width, size.height);
+                let mut nodes = Vec::new();
+                menu.paint(
+                    bounds,
+                    &mut PaintContext::new(
+                        &mut DisplayList::new(), &theme, &theme.typography, &mut text,
+                    ).with_accessibility_nodes(&mut nodes),
+                );
+                let mut dispatcher = EventDispatcher::new();
+                let mut event = EventContext::new(&theme, &theme.typography, &mut text);
+                dispatcher.dispatch(&menu, bounds, &PlatformEvent::Focused(true), &mut event);
+                dispatcher.set_accessibility_nodes(&nodes);
+                let pressed = |key| PlatformEvent::KeyPressed {
+                    key,
+                    modifiers: KeyModifiers::default(),
+                };
+                // Compact menus already focus the first item when their focus scope opens.
+                let first_key = if compact { Key::Home } else { Key::ArrowDown };
+                for (key, first_expected) in [
+                    (first_key, true),
+                    (Key::ArrowDown, false),
+                    (Key::ArrowDown, true),
+                    (Key::ArrowUp, false),
+                    (Key::Home, true),
+                    (Key::End, false),
+                ] {
+                    dispatcher.dispatch(&menu, bounds, &pressed(key), &mut event);
+                    dispatcher.set_accessibility_nodes(&nodes);
+                    dispatcher.deliver_pending_keyboard_focus(&menu, bounds, &mut event);
+                    assert_eq!(
+                        (first.is_focused(), last.is_focused()),
+                        (first_expected, !first_expected),
+                        "menu keyboard focus failed for {key:?}, compact={compact}"
+                    );
+                }
+                assert!(!activated.get());
+                dispatcher.dispatch(&menu, bounds, &pressed(Key::Enter), &mut event);
+                assert!(activated.get());
+            }
+        }
     }
 
     #[test]

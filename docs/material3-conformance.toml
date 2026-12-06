@@ -463,3 +463,11 @@ cargo_tests = [
     "components::search_bar::tests::material_search_uses_capsule_surface_and_provider_dimensions",
     "components::search_bar::tests::search_query_uses_text_editing_and_submit_and_disabled_does_not_accept_input",
 ]
+
+[[rule]]
+id = "material-menu-keyboard"
+title = "Compact and standard menus expose keyboard movement and activation across enabled choices"
+reference = "https://m3.material.io/components/menus/accessibility"
+cargo_tests = [
+    "components::menu::compact_tests::menu_keyboard_traverses_enabled_actions_at_both_densities",
+]
