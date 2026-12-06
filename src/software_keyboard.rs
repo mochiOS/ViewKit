@@ -4,6 +4,7 @@ use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::event::ViewEvent;
 use crate::platform::{PlatformEvent, PointerButton, TouchPhase};
 use crate::prelude::*;
+use crate::theme::ControlVisualState;
 use crate::view::PaintContext;
 use std::{fs, io, io::Read, path::PathBuf};
 
@@ -338,21 +339,19 @@ impl SoftwareKeyboard {
         let Some(layout) = layouts.get(self.selected) else {
             return;
         };
-        let colors = context.theme.colors;
-        let tray = colors.text_primary.with_alpha(36).over(colors.surface);
-        let modifier = colors.text_primary.with_alpha(16).over(tray);
+        let style = context.theme.design_system.software_keyboard(context.theme);
         let label_scale = if layout.kana && bounds.size.width > 0.0 {
             (bounds.size.width / layout.preferred_width(bounds.size.width, context.theme)).min(1.4)
         } else {
             1.0
         };
-        let background = Rectangle::new().color(RectangleColor::Custom(tray));
+        let background = Rectangle::new().color(RectangleColor::Custom(style.tray));
         if docked {
             background.paint(panel, context);
         } else {
             background
-                .radius(CornerRadius::ExtraLarge)
-                .shadow(ShadowStyle::Card)
+                .radius(style.floating_radius)
+                .shadow(style.floating_shadow)
                 .paint(panel, context);
         }
         for (index, (key, rect)) in self
@@ -377,26 +376,33 @@ impl SoftwareKeyboard {
                 Key::Layout => layout.name.clone(),
             };
             let regular = matches!(key, Key::Text(..) | Key::Flick(..) | Key::Space);
-            let fill = if regular { colors.surface } else { modifier };
-            let fill = if pressed.is_some() || (matches!(key, Key::Shift) && self.shifted) {
-                colors.text_primary.with_alpha(48).over(fill)
+            let latched = matches!(key, Key::Shift) && self.shifted;
+            let state = if pressed.is_some() {
+                ControlVisualState::Pressed
             } else {
-                fill
+                ControlVisualState::Rest
+            };
+            let appearance = style.key_appearance(regular, latched, state);
+            let radius = if pressed.is_some() || latched {
+                style.pressed_radius
+            } else {
+                style.key_radius
             };
             Rectangle::new()
-                .radius(CornerRadius::Medium)
-                .color(RectangleColor::Custom(fill))
+                .radius(radius)
+                .color(RectangleColor::Custom(appearance.background))
+                .border(BorderStyle::custom(appearance.border, 1.0))
                 .paint(rect, context);
             if matches!(key, Key::Dismiss) {
                 Icon::new(SymbolName::ChevronDown)
                     .size(context.theme.typography.body.size * label_scale)
-                    .color(colors.text_primary)
+                    .color(appearance.foreground)
                     .paint(rect, context);
             } else {
                 let role = match key {
-                    Key::Text(..) | Key::Flick(_) => TextRole::TitleMedium,
-                    Key::Layout | Key::Space => TextRole::Label,
-                    _ => TextRole::TitleSmall,
+                    Key::Text(..) | Key::Flick(_) => style.key_label,
+                    Key::Layout | Key::Space => style.wide_key_label,
+                    _ => style.modifier_label,
                 };
                 let style = context.theme.typography.style(role);
                 let line_height = style.line_height * label_scale;
@@ -410,6 +416,7 @@ impl SoftwareKeyboard {
                     .display_list
                     .push(crate::draw_command::DrawCommand::PushClip { rect });
                 Text::styled(&label, role)
+                    .color(appearance.foreground)
                     .font_size(style.size * label_scale)
                     .line_height(line_height)
                     .alignment(TextAlignment::Center)
@@ -420,6 +427,7 @@ impl SoftwareKeyboard {
             }
             let mut node = AccessibilityNode::new(AccessibilityRole::Button, rect);
             node.label = Some(label);
+            node.selected = latched;
             context.record_accessibility(node);
         }
     }
@@ -527,5 +535,187 @@ fn flick(press: Press, key: Rect) -> usize {
         2
     } else {
         4
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draw_command::{DisplayList, DrawCommand};
+    use crate::typography::TextMeasurer;
+
+    const BOUNDS: Rect = Rect::new(12.0, 12.0, 408.0, 206.0);
+
+    fn layouts() -> Vec<KeyboardLayout> {
+        parse_layouts("[US]\nq w @erase\n@shift @space @return\n").unwrap()
+    }
+
+    fn draw(
+        keyboard: &SoftwareKeyboard,
+        layouts: &[KeyboardLayout],
+        theme: &Theme,
+    ) -> (DisplayList, Vec<AccessibilityNode>) {
+        let mut list = DisplayList::new();
+        let mut text = TextMeasurer::new();
+        let mut nodes = Vec::new();
+        keyboard.paint(
+            layouts,
+            BOUNDS,
+            false,
+            &mut PaintContext::new(&mut list, theme, &theme.typography, &mut text)
+                .with_accessibility_nodes(&mut nodes),
+        );
+        (list, nodes)
+    }
+
+    fn key_face(list: &DisplayList, key: Rect) -> (f32, Color) {
+        list.commands()
+            .iter()
+            .find_map(|command| match command {
+                DrawCommand::FillRoundedRect {
+                    rect,
+                    radius,
+                    color,
+                } if *rect == key => Some((*radius, *color)),
+                _ => None,
+            })
+            .expect("the key must have a native rounded face")
+    }
+
+    #[test]
+    fn configured_button_boundaries_are_visible_on_resting_keyboard_keys() {
+        let keyboard = SoftwareKeyboard::default();
+        let layouts = layouts();
+        for mut theme in [
+            Theme::MATERIAL_LIGHT,
+            Theme::MATERIAL_DARK,
+            Theme::LIGHT,
+            Theme::DARK,
+        ] {
+            let (plain, _) = draw(&keyboard, &layouts, &theme);
+            let tray = key_face(&plain, BOUNDS).1;
+            theme.show_button_boundaries = true;
+            let (outlined, _) = draw(&keyboard, &layouts, &theme);
+            for (_, bounds) in keyboard.keys(&layouts, BOUNDS, &theme) {
+                let face = key_face(&plain, bounds).1;
+                assert_eq!(key_face(&outlined, bounds).1, face);
+                assert!(!plain.commands().iter().any(|command| matches!(
+                    command, DrawCommand::StrokeInsideRoundedRect { rect, .. } if *rect == bounds
+                )));
+                assert!(
+                    outlined.commands().iter().any(|command| matches!(
+                        command, DrawCommand::StrokeInsideRoundedRect { rect, color, width, .. }
+                            if *rect == bounds && *width == 1.0
+                                && color.contrast_ratio(face) >= 3.0
+                                && color.contrast_ratio(tray) >= 3.0
+                    )),
+                    "requested keyboard key outline is missing or has insufficient contrast"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn material_press_changes_shape_without_changing_touch_hit_regions() {
+        let layouts = layouts();
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let mut keyboard = SoftwareKeyboard::default();
+            let keys = keyboard.keys(&layouts, BOUNDS, &theme);
+            let q = keys[0].1;
+            let shift = keys[3].1;
+            let center = |r: Rect| {
+                Point::new(
+                    r.origin.x + r.size.width * 0.5,
+                    r.origin.y + r.size.height * 0.5,
+                )
+            };
+            let (base, _) = draw(&keyboard, &layouts, &theme);
+            assert_eq!(
+                keyboard.handle(
+                    &layouts,
+                    BOUNDS,
+                    &ViewEvent::Touch {
+                        id: 0,
+                        phase: TouchPhase::Started,
+                        position: center(q),
+                    },
+                    &theme
+                ),
+                (true, None)
+            );
+            let (pressed, _) = draw(&keyboard, &layouts, &theme);
+            assert!(key_face(&pressed, q).0 < key_face(&base, q).0);
+            assert_ne!(key_face(&pressed, q).1, key_face(&base, q).1);
+            assert_eq!(
+                keyboard.handle(
+                    &layouts,
+                    BOUNDS,
+                    &ViewEvent::Touch {
+                        id: 0,
+                        phase: TouchPhase::Ended,
+                        position: center(q),
+                    },
+                    &theme
+                ),
+                (true, Some(KeyboardAction::Key('q')))
+            );
+            assert_eq!(
+                key_face(&draw(&keyboard, &layouts, &theme).0, q),
+                key_face(&base, q)
+            );
+
+            keyboard.handle(
+                &layouts,
+                BOUNDS,
+                &ViewEvent::PointerPressed {
+                    position: center(shift),
+                    button: PointerButton::Primary,
+                },
+                &theme,
+            );
+            assert_eq!(
+                keyboard.handle(
+                    &layouts,
+                    BOUNDS,
+                    &ViewEvent::PointerReleased {
+                        position: center(shift),
+                        button: PointerButton::Primary,
+                    },
+                    &theme
+                ),
+                (true, None)
+            );
+            let (latched, nodes) = draw(&keyboard, &layouts, &theme);
+            assert_ne!(key_face(&latched, shift).1, key_face(&base, shift).1);
+            assert!(
+                nodes
+                    .iter()
+                    .any(|node| node.role == AccessibilityRole::Button
+                        && node.bounds == shift
+                        && node.selected)
+            );
+            assert_eq!(keyboard.keys(&layouts, BOUNDS, &theme).len(), keys.len());
+        }
+    }
+
+    #[test]
+    fn both_design_providers_keep_key_labels_readable() {
+        for mut theme in [
+            Theme::MATERIAL_LIGHT,
+            Theme::MATERIAL_DARK,
+            Theme::LIGHT,
+            Theme::DARK,
+        ] {
+            theme.show_button_boundaries = true;
+            let tokens = theme.design_system.software_keyboard(&theme);
+            for (regular, latched) in [(true, false), (false, false), (false, true)] {
+                for state in [ControlVisualState::Rest, ControlVisualState::Pressed] {
+                    let key = tokens.key_appearance(regular, latched, state);
+                    assert!(key.foreground.contrast_ratio(key.background) >= 4.5);
+                    assert!(key.border.contrast_ratio(key.background) >= 3.0);
+                    assert!(key.border.contrast_ratio(tokens.tray) >= 3.0);
+                }
+            }
+        }
     }
 }

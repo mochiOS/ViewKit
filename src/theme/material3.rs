@@ -19,7 +19,7 @@ use crate::{
         SplitButtonStyle, SymbolSet,
     },
     geometry::Size,
-    typography::{FontFamily, FontWeight, TextStyle, Typography},
+    typography::{FontFamily, FontWeight, TextRole, TextStyle, Typography},
 };
 
 pub(super) const SMALL_RADIUS: f32 = 8.0;
@@ -142,6 +142,26 @@ pub(super) fn floating_toolbar(
         content,
         radius: CornerRadius::Full,
         shadow: ShadowStyle::Floating,
+    }
+}
+
+/// Desktop system-keyboard adaptation using the Material surface and emphasis roles.
+/// The installed layout still owns symbols, input mapping and hit geometry.
+pub(super) fn software_keyboard(theme: &Theme) -> super::design::SoftwareKeyboardTokens {
+    let roles = roles(theme.is_dark());
+    super::design::SoftwareKeyboardTokens {
+        tray: roles.container_high,
+        floating_radius: CornerRadius::ExtraLarge,
+        floating_shadow: ShadowStyle::Floating,
+        key_radius: CornerRadius::Medium,
+        pressed_radius: CornerRadius::Small,
+        key: palette(roles.container_lowest, roles.on_surface),
+        modifier: palette(roles.secondary_container, roles.on_secondary_container),
+        latched_shift: appearance(roles.primary_container, roles.on_primary_container),
+        key_label: TextRole::TitleMedium,
+        wide_key_label: TextRole::Label,
+        modifier_label: TextRole::TitleSmall,
+        outline: theme.show_button_boundaries.then_some(roles.outline),
     }
 }
 

@@ -1,5 +1,47 @@
-use super::{Color, ControlAppearance, ControlVisualState, CornerRadius, ShadowStyle, Theme};
+use super::{ButtonPalette, Color, ControlAppearance, ControlVisualState, CornerRadius, ShadowStyle, Theme};
+use crate::typography::TextRole;
 use crate::components::{DockedSearchResultsStyle, FloatingToolbarStyle, NavigationPresentation};
+
+pub(crate) struct SoftwareKeyboardTokens {
+    pub tray: Color,
+    pub floating_radius: CornerRadius,
+    pub floating_shadow: ShadowStyle,
+    pub key_radius: CornerRadius,
+    pub pressed_radius: CornerRadius,
+    pub key: ButtonPalette,
+    pub modifier: ButtonPalette,
+    pub latched_shift: ControlAppearance,
+    pub key_label: TextRole,
+    pub wide_key_label: TextRole,
+    pub modifier_label: TextRole,
+    pub outline: Option<Color>,
+}
+
+impl SoftwareKeyboardTokens {
+    pub(crate) fn key_appearance(
+        &self,
+        regular: bool,
+        latched: bool,
+        state: ControlVisualState,
+    ) -> ControlAppearance {
+        let mut appearance = if latched {
+            self.latched_shift
+        } else if regular {
+            self.key.resolve(state)
+        } else {
+            self.modifier.resolve(state)
+        };
+        if let Some(outline) = self.outline {
+            let outline = outline.contrasting_outline_on(appearance.background);
+            appearance.border = if outline.contrast_ratio(self.tray) < 3.0 {
+                self.tray.readable_foreground()
+            } else {
+                outline
+            };
+        }
+        appearance
+    }
+}
 
 pub(crate) struct SearchBarTokens {
     pub height: f32,
@@ -127,6 +169,44 @@ pub enum DesignSystem {
 }
 
 impl DesignSystem {
+    pub(crate) fn software_keyboard(self, theme: &Theme) -> SoftwareKeyboardTokens {
+        match self {
+            Self::Material3Expressive => super::material3::software_keyboard(theme),
+            Self::Omochi => {
+                let colors = theme.colors;
+                let ink = colors.text_primary;
+                let tray = ink.with_alpha(36).over(colors.surface);
+                let modifier = ink.with_alpha(16).over(tray);
+                let key_palette = |background| {
+                    let rest = ControlAppearance {
+                        background, border: Color::TRANSPARENT, foreground: ink,
+                    };
+                    ButtonPalette {
+                        rest,
+                        hovered: rest,
+                        pressed: ControlAppearance {
+                            background: ink.with_alpha(48).over(background), ..rest
+                        },
+                    }
+                };
+                SoftwareKeyboardTokens {
+                    tray,
+                    floating_radius: CornerRadius::ExtraLarge,
+                    floating_shadow: ShadowStyle::Card,
+                    key_radius: CornerRadius::Medium,
+                    pressed_radius: CornerRadius::Medium,
+                    key: key_palette(colors.surface),
+                    modifier: key_palette(modifier),
+                    latched_shift: key_palette(modifier).pressed,
+                    key_label: TextRole::TitleMedium,
+                    wide_key_label: TextRole::Label,
+                    modifier_label: TextRole::TitleSmall,
+                    outline: theme.show_button_boundaries.then_some(colors.border_strong),
+                }
+            }
+        }
+    }
+
     pub(crate) fn search_bar(self, theme: &Theme) -> SearchBarTokens {
         match self {
             Self::Material3Expressive => super::material3::search_bar(theme),
