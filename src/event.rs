@@ -946,9 +946,12 @@ impl EventDispatcher {
 
         if let Some(identity) = context.focus_after_layout.take() {
             self.focus_after_layout = Some(identity);
+            // Typeahead explicitly requests a different control after layout.
+            // Text entry that leaves focus in the editor never takes this path.
             if !self.focus_visible && matches!(
                 event,
                 PlatformEvent::KeyPressed { .. }
+                    | PlatformEvent::TextInput { .. }
                     | PlatformEvent::ArrowLeft
                     | PlatformEvent::ArrowRight
                     | PlatformEvent::Home
@@ -1541,6 +1544,39 @@ mod focus_modality_regressions {
         assert_eq!(dispatcher.focused.map(|target| target.bounds), Some(second));
         assert!(probe.visible.get());
         assert!(cx.focus_visible());
+    }
+
+    #[test]
+    fn typeahead_reveals_focus_only_when_it_requests_a_target_after_layout() {
+        struct Typeahead(Option<AccessibilityIdentity>);
+        impl View for Typeahead {
+            fn paint(&self, _: Rect, _: &mut crate::view::PaintContext<'_>) {}
+
+            fn handle_event(&self, _: Rect, event: &ViewEvent, context: &mut EventContext<'_>) -> EventResult {
+                if matches!(event, ViewEvent::TextInput { .. })
+                    && let Some(target) = self.0
+                {
+                    context.request_keyboard_focus_after_layout(target);
+                    return EventResult::Consumed;
+                }
+                EventResult::Ignored
+            }
+        }
+
+        let theme = crate::theme::Theme::LIGHT;
+        let mut text = crate::typography::TextMeasurer::new();
+        let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+        let mut dispatcher = EventDispatcher::new();
+        let bounds = Rect::new(0.0, 0.0, 100.0, 40.0);
+        let input = PlatformEvent::TextInput { text: "z".into() };
+
+        dispatcher.dispatch(&Typeahead(None), bounds, &input, &mut context);
+        assert!(!context.focus_visible(), "ordinary typing must not reveal unrelated focus");
+
+        let destination = AccessibilityIdentity::default();
+        dispatcher.dispatch(&Typeahead(Some(destination)), bounds, &input, &mut context);
+        assert!(context.focus_visible(), "typeahead must reveal the keyboard target");
+        assert_eq!(dispatcher.focus_after_layout, Some(destination));
     }
 
     #[test]
