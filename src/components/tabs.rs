@@ -542,21 +542,17 @@ impl Tabs {
             .items
             .iter()
             .position(|item| item.interaction.is_focused())?;
-        let direction = match event {
-            ViewEvent::KeyPressed {
-                key: Key::ArrowRight | Key::ArrowDown,
-                ..
-            } => 1,
-            ViewEvent::KeyPressed {
-                key: Key::ArrowLeft | Key::ArrowUp,
-                ..
-            } => -1,
-            ViewEvent::KeyPressed { key: Key::Home, .. } => {
-                return self.items.iter().position(|item| item.enabled);
-            }
-            ViewEvent::KeyPressed { key: Key::End, .. } => {
-                return self.items.iter().rposition(|item| item.enabled);
-            }
+        let ViewEvent::KeyPressed { key, modifiers } = event else {
+            return None;
+        };
+        if modifiers.bits() != 0 {
+            return None;
+        }
+        let direction = match key {
+            Key::ArrowRight => 1,
+            Key::ArrowLeft => -1,
+            Key::Home => return self.items.iter().position(|item| item.enabled),
+            Key::End => return self.items.iter().rposition(|item| item.enabled),
             _ => return None,
         };
         let mut index = current;
@@ -627,34 +623,6 @@ impl View for Tabs {
                 color: context.theme.tabs.content_background,
             });
         }
-        if self
-            .items
-            .iter()
-            .any(|item| item.interaction.is_focus_visible())
-        {
-            Rectangle::new()
-                .color(RectangleColor::Custom(Color::TRANSPARENT))
-                .radius(CornerRadius::Custom(14.0))
-                .border(super::BorderStyle::custom(
-                    context.theme.button.focus_ring,
-                    context.theme.button.focus_ring_width,
-                ))
-                .paint(
-                    if self.document_style {
-                        Rect::new(
-                            strip_bounds.origin.x
-                                + self.selected_index(self.selection.get()).unwrap_or(0) as f32
-                                    * self.width(context.theme),
-                            strip_bounds.origin.y,
-                            self.width(context.theme),
-                            strip_bounds.size.height,
-                        )
-                    } else {
-                        strip_bounds
-                    },
-                    context,
-                );
-        }
         if let Some(selected_index) = self.selected_index(self.selection.get()) {
             let width = self.width(context.theme);
             let centers = self.tab_centers(bounds, context.theme);
@@ -721,6 +689,27 @@ impl View for Tabs {
             context.display_list.push(DrawCommand::PopClip);
         }
         stack.paint(strip_bounds, context);
+        if let Some(index) = self.items.iter().position(|item| {
+            self.enabled && item.enabled && item.interaction.is_focus_visible()
+        }) {
+            let width = self.width(context.theme);
+            let focused = Rect::new(
+                strip_bounds.origin.x + index as f32 * width,
+                strip_bounds.origin.y,
+                width,
+                strip_bounds.size.height,
+            );
+            context.display_list.push(DrawCommand::PushClip { rect: strip_bounds });
+            Rectangle::new()
+                .color(RectangleColor::Custom(Color::TRANSPARENT))
+                .radius(context.theme.tabs.radius)
+                .border(super::BorderStyle::custom(
+                    context.theme.button.focus_ring,
+                    context.theme.button.focus_ring_width,
+                ))
+                .paint(focused, context);
+            context.display_list.push(DrawCommand::PopClip);
+        }
         self.paint_document_drop(strip_bounds, context);
         self.interaction_state
             .document_order
@@ -1005,6 +994,89 @@ mod tests {
     use crate::state::State;
     use crate::theme::Theme;
     use crate::typography::{TextMeasurer, Typography};
+
+    #[test]
+    fn keyboard_focus_stays_on_the_actual_tab_and_respects_horizontal_navigation() {
+        use crate::{
+            event::EventDispatcher,
+            platform::{KeyModifiers, PlatformEvent},
+        };
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            for document in [false, true] {
+                let selected = State::new(10usize);
+                let tabs = Tabs::new(selected.binding())
+                    .item(10, "Overview")
+                    .disabled_item(20, "利用不可")
+                    .item(30, "結果");
+                let tabs = if document { tabs.document_style() } else { tabs };
+                let width = Tabs::width(&tabs, &theme);
+                let bounds = Rect::new(16., 20., width * 3., Tabs::height(&tabs, &theme));
+                let mut display = DisplayList::new();
+                let mut nodes = Vec::new();
+                let mut text = TextMeasurer::new();
+                tabs.paint(
+                    bounds,
+                    &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                        .with_accessibility_nodes(&mut nodes),
+                );
+                let expected = nodes
+                    .iter()
+                    .find(|node| node.role == AccessibilityRole::Tab && node.label.as_deref() == Some("結果"))
+                    .expect("third tab")
+                    .bounds;
+                let mut dispatcher = EventDispatcher::new();
+                dispatcher.dispatch(
+                    &tabs, bounds, &PlatformEvent::Focused(true),
+                    &mut EventContext::new(&theme, &theme.typography, &mut text),
+                );
+                // Both events go through the usual sequential focus dispatcher.
+                // The disabled control must not be a stop.
+                dispatcher.set_accessibility_nodes(&nodes);
+                for _ in 0..2 {
+                    dispatcher.dispatch(
+                        &tabs, bounds,
+                        &PlatformEvent::KeyPressed { key: Key::Tab, modifiers: KeyModifiers::default() },
+                        &mut EventContext::new(&theme, &theme.typography, &mut text),
+                    );
+                }
+                assert!(tabs.items[2].interaction.is_focused());
+                assert_eq!(selected.get(), 10);
+
+                let mut focused = DisplayList::new();
+                tabs.paint(
+                    bounds,
+                    &mut PaintContext::new(&mut focused, &theme, &theme.typography, &mut text),
+                );
+                let rings: Vec<_> = focused.commands().iter().filter_map(|command| match command {
+                    DrawCommand::StrokeInsideRoundedRect { rect, color, width, .. }
+                        if *color == theme.button.focus_ring && *width == theme.button.focus_ring_width => Some(*rect),
+                    _ => None,
+                }).collect();
+                assert_eq!(rings, vec![expected], "ring must surround the focused tab");
+
+                let send_key = |dispatcher: &mut EventDispatcher, text: &mut TextMeasurer, key, modifiers| {
+                    dispatcher.dispatch(
+                        &tabs, bounds, &PlatformEvent::KeyPressed { key, modifiers },
+                        &mut EventContext::new(&theme, &theme.typography, text),
+                    )
+                };
+                for event in [
+                    (Key::ArrowUp, KeyModifiers::default()),
+                    (Key::ArrowDown, KeyModifiers::default()),
+                    (Key::ArrowLeft, KeyModifiers::from_bits(KeyModifiers::CONTROL)),
+                ] {
+                    assert!(!send_key(&mut dispatcher, &mut text, event.0, event.1).is_consumed());
+                    assert!(tabs.items[2].interaction.is_focused());
+                    assert_eq!(selected.get(), 10);
+                }
+                assert!(send_key(&mut dispatcher, &mut text, Key::ArrowLeft, KeyModifiers::default()).is_consumed());
+                assert!(tabs.items[0].interaction.is_focused());
+                assert!(send_key(&mut dispatcher, &mut text, Key::ArrowLeft, KeyModifiers::default()).is_consumed());
+                assert!(tabs.items[2].interaction.is_focused());
+                assert_eq!(selected.get(), 30);
+            }
+        }
+    }
 
     #[test]
     fn custom_artwork_preserves_tab_input_and_uses_the_native_icon_slot() {

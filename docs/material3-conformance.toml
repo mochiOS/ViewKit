@@ -332,6 +332,12 @@ reference = "https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/"
 cargo_tests = ["components::navigation_split_view::tests::resizable_separator_supports_keyboard_pointer_and_cancelled_touch_in_both_placements"]
 
 [[rule]]
+id = "horizontal-tab-keyboard-focus"
+title = "Visible keyboard focus follows the actual tab and horizontal navigation leaves vertical keys to the page"
+reference = "https://www.w3.org/WAI/ARIA/apg/patterns/tabs/"
+cargo_tests = ["components::tabs::tests::keyboard_focus_stays_on_the_actual_tab_and_respects_horizontal_navigation"]
+
+[[rule]]
 id = "data-table-column-layout"
 title = "Table headings and body share column geometry in both Material appearances and expose column headings"
 reference = "https://www.w3.org/WAI/ARIA/apg/patterns/table/"
