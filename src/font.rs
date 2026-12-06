@@ -10,19 +10,64 @@ use unicode_script::Script;
 #[path = "../build-support/font-codec.rs"]
 mod font_codec;
 
-fn embedded_font(bytes: &[u8]) -> Vec<u8> {
-    font_codec::decode(bytes).expect("build-validated embedded font")
+use std::sync::{Arc, Mutex, Weak};
+
+/// Live font databases can share the decoded immutable bytes. Releasing the
+/// last database also releases the bytes, so the cache does not keep a
+/// previously used font resident.
+struct EmbeddedFont {
+    compressed: &'static [u8],
+    decoded: Mutex<Weak<Vec<u8>>>,
+}
+
+impl EmbeddedFont {
+    const fn new(compressed: &'static [u8]) -> Self {
+        Self {
+            compressed,
+            decoded: Mutex::new(Weak::new()),
+        }
+    }
+
+    fn load(&self, db: &mut fontdb::Database) {
+        let data = {
+            let mut cached = self.decoded.lock().expect("embedded font cache");
+            cached.upgrade().unwrap_or_else(|| {
+                let data = Arc::new(
+                    font_codec::decode(self.compressed).expect("build-validated embedded font"),
+                );
+                *cached = Arc::downgrade(&data);
+                data
+            })
+        };
+        db.load_font_source(fontdb::Source::Binary(data));
+    }
 }
 
 #[cfg(target_os = "mochios")]
-const DEFAULT_UI_FONT_BYTES: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/default_ui_font.ftz"));
+static DEFAULT_UI_FONT: EmbeddedFont = EmbeddedFont::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/default_ui_font.ftz"
+)));
 #[cfg(target_os = "mochios")]
-const DEFAULT_MONOSPACE_FONT_BYTES: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/default_monospace_font.ftz"));
+static DEFAULT_MONOSPACE_FONT: EmbeddedFont = EmbeddedFont::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/default_monospace_font.ftz"
+)));
 #[cfg(viewkit_embedded_japanese_font)]
-const DEFAULT_JAPANESE_FONT_BYTES: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/default_japanese_font.ftz"));
+static DEFAULT_JAPANESE_FONT: EmbeddedFont = EmbeddedFont::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/default_japanese_font.ftz"
+)));
+#[cfg(viewkit_japanese_medium)]
+static JAPANESE_MEDIUM_FONT: EmbeddedFont = EmbeddedFont::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/japanese_medium.ftz"
+)));
+#[cfg(viewkit_japanese_semibold)]
+static JAPANESE_SEMIBOLD_FONT: EmbeddedFont = EmbeddedFont::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/japanese_semibold.ftz"
+)));
 
 const JAPANESE_FAMILIES: &[&str] = &[
     env!("VIEWKIT_DEFAULT_JAPANESE_FONT_FAMILY"),
@@ -64,12 +109,67 @@ impl Fallback for UiFontFallback {
 
 fn load_japanese_fonts(db: &mut fontdb::Database) {
     #[cfg(viewkit_embedded_japanese_font)]
-    db.load_font_data(embedded_font(DEFAULT_JAPANESE_FONT_BYTES));
+    DEFAULT_JAPANESE_FONT.load(db);
     #[cfg(viewkit_japanese_medium)]
-    db.load_font_data(embedded_font(include_bytes!(concat!(env!("OUT_DIR"), "/japanese_medium.ftz"))));
+    JAPANESE_MEDIUM_FONT.load(db);
     #[cfg(viewkit_japanese_semibold)]
-    db.load_font_data(embedded_font(include_bytes!(concat!(env!("OUT_DIR"), "/japanese_semibold.ftz"))));
+    JAPANESE_SEMIBOLD_FONT.load(db);
     let _ = db;
+}
+
+#[cfg(all(test, viewkit_embedded_japanese_font))]
+#[test]
+fn embedded_japanese_faces_share_backing_across_live_databases() {
+    let mut first = fontdb::Database::new();
+    let mut second = fontdb::Database::new();
+    load_japanese_fonts(&mut first);
+    load_japanese_fonts(&mut second);
+    assert_eq!(first.faces().count(), second.faces().count());
+    let mut unique = Vec::new();
+    for (a, b) in first.faces().zip(second.faces()) {
+        let (fontdb::Source::Binary(a), fontdb::Source::Binary(b)) = (&a.source, &b.source) else {
+            panic!("embedded faces should already own binary data");
+        };
+        assert!(
+            std::sync::Arc::ptr_eq(a, b),
+            "live databases decoded independent copies of an embedded face"
+        );
+        if !unique
+            .iter()
+            .any(|existing| std::sync::Arc::ptr_eq(existing, a))
+        {
+            unique.push(a.clone());
+        }
+    }
+    assert!(
+        !unique.is_empty(),
+        "the release fixture did not load embedded Japanese faces"
+    );
+    let bytes: usize = unique
+        .iter()
+        .map(|asset| asset.as_ref().as_ref().len())
+        .sum();
+    println!(
+        "Avoided a duplicate allocation for {} embedded Japanese font buffers ({bytes} bytes)",
+        unique.len()
+    );
+}
+
+#[cfg(all(test, viewkit_embedded_japanese_font))]
+#[test]
+fn dropping_the_last_database_releases_embedded_font_bytes() {
+    let asset = EmbeddedFont::new(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/default_japanese_font.ftz"
+    )));
+    let mut database = fontdb::Database::new();
+    asset.load(&mut database);
+    assert!(asset.decoded.lock().unwrap().upgrade().is_some());
+    drop(database);
+    assert!(asset.decoded.lock().unwrap().upgrade().is_none());
+    let mut next = fontdb::Database::new();
+    asset.load(&mut next);
+    assert!(next.faces().next().is_some());
 }
 
 pub(crate) fn resolve_font_family(name: &str) -> Family<'_> {
@@ -83,8 +183,8 @@ pub(crate) fn resolve_font_family(name: &str) -> Family<'_> {
 #[cfg(target_os = "mochios")]
 pub(crate) fn create_font_system() -> FontSystem {
     let mut db = fontdb::Database::new();
-    db.load_font_data(embedded_font(DEFAULT_UI_FONT_BYTES));
-    db.load_font_data(embedded_font(DEFAULT_MONOSPACE_FONT_BYTES));
+    DEFAULT_UI_FONT.load(&mut db);
+    DEFAULT_MONOSPACE_FONT.load(&mut db);
     load_japanese_fonts(&mut db);
     load_platform_fonts(&mut db);
     load_additional_fonts(&mut db);
