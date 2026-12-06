@@ -203,6 +203,8 @@ impl ViewEvent {
             .unwrap_or(true)
     }
 
+    // Terminal touch events must reach a retained contact even when the finger has
+    // left the owning child. Only the view that retained its ID handles it.
     // TODO: ポインターキャプチャへ置き換える
     pub fn requires_broadcast(&self) -> bool {
         matches!(
@@ -210,6 +212,10 @@ impl ViewEvent {
             Self::ReconcileComponents { .. }
                 | Self::PointerMoved { .. }
                 | Self::PointerReleased { .. }
+                | Self::Touch {
+                    phase: crate::platform::TouchPhase::Ended | crate::platform::TouchPhase::Cancelled,
+                    ..
+                }
                 | Self::PointerFocusRequested { .. }
                 | Self::KeyboardFocusRequested { .. }
                 | Self::FocusVisibilityChanged { .. }

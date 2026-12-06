@@ -329,7 +329,10 @@ cargo_tests = [
 id = "resizable-split-view"
 title = "The desktop split separator exposes a named range and keeps its width preference across mouse, touch, and keyboard input"
 reference = "https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/"
-cargo_tests = ["components::navigation_split_view::tests::resizable_separator_supports_keyboard_pointer_and_cancelled_touch_in_both_placements"]
+cargo_tests = [
+    "components::navigation_split_view::tests::resizable_separator_supports_keyboard_pointer_and_cancelled_touch_in_both_placements",
+    "components::navigation_split_view::tests::nested_splitter_finishes_touch_outside_its_container",
+]
 
 [[rule]]
 id = "native-range-focus"

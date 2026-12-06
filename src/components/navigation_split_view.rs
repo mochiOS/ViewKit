@@ -796,6 +796,53 @@ mod tests {
     }
 
     #[test]
+    fn nested_splitter_finishes_touch_outside_its_container() {
+        use crate::{components::Overlay, event::EventDispatcher, platform::PlatformEvent};
+
+        let bounds = Rect::new(10.0, 20.0, 900.0, 420.0);
+        for (theme, placement, direction) in [
+            (Theme::MATERIAL_LIGHT, SidebarPlacement::Leading, 1.0),
+            (Theme::MATERIAL_DARK, SidebarPlacement::Trailing, -1.0),
+        ] {
+            let state = SidebarResizeState::new(Some(240.0));
+            let split = NavigationSplitView::new(
+                Recorder(Rc::new(Cell::new(None))),
+                Recorder(Rc::new(Cell::new(None))),
+            )
+            .sidebar_placement(placement)
+            .flexible_sidebar(160.0, 240.0, 340.0)
+            .resizable_sidebar(state.clone(), "Navigation pane");
+            let divider = split.content_regions(bounds, &theme).1;
+            let x = divider.origin.x + divider.size.width / 2.0;
+            let root = Overlay::new().content(split);
+            let mut dispatcher = EventDispatcher::new();
+            let mut text = TextMeasurer::new();
+            let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+            let mut touch = |id, phase, x, y| {
+                dispatcher.dispatch(&root, bounds, &PlatformEvent::Touch { id, phase, x, y }, &mut context)
+            };
+            let inside = 80.0;
+            let outside = bounds.origin.y - 5.0;
+
+            assert!(touch(1, TouchPhase::Started, x, inside).is_consumed());
+            touch(1, TouchPhase::Moved, x + 36.0 * direction, inside);
+            assert_eq!(state.preferred_width(), Some(276.0));
+            touch(2, TouchPhase::Cancelled, x, outside);
+            assert_eq!(state.preferred_width(), Some(276.0));
+            assert!(touch(1, TouchPhase::Cancelled, x, outside).is_consumed(),
+                "the captured contact must reach its splitter when cancelled outside the container");
+            assert_eq!(state.preferred_width(), Some(240.0));
+            assert!(state.interaction.drag.get().is_none());
+
+            assert!(touch(3, TouchPhase::Started, x, inside).is_consumed());
+            touch(3, TouchPhase::Moved, x + 22.0 * direction, inside);
+            assert!(touch(3, TouchPhase::Ended, x + 45.0 * direction, outside).is_consumed());
+            assert_eq!(state.preferred_width(), Some(285.0));
+            assert!(state.interaction.drag.get().is_none());
+        }
+    }
+
+    #[test]
     fn resizable_separator_supports_keyboard_pointer_and_cancelled_touch_in_both_placements() {
         use crate::{
             event::EventDispatcher,
