@@ -714,26 +714,22 @@ enum InputMethodAction {
 impl TextField {
     #[must_use]
     pub fn new(binding: Binding<String>) -> Self {
-        let interaction = TextFieldInteractionState::new();
+        Self::with_interaction(TextFieldInteractionState::new()).with_binding(binding)
+    }
 
-        interaction.initialize_value(binding.get());
-
-        Self {
-            interaction,
-            binding: Some(binding),
-
-            placeholder: String::new(),
-            size: TextFieldSize::Medium,
-            radius: None,
-            leading_symbol: None,
-            search: false,
-
-            enabled: true,
-            invalid: false,
-            secure: false,
-            bordered: true,
-            on_submit: None,
+    /// Binds a field to its value while retaining the interaction state across view rebuilds.
+    #[must_use]
+    pub fn with_binding(mut self, binding: Binding<String>) -> Self {
+        let value = binding.get();
+        let value_changed = {
+            let state = self.interaction.inner.borrow();
+            !state.value_initialized || state.value.as_str() != value
+        };
+        if value_changed {
+            self.interaction.set_value(value);
         }
+        self.binding = Some(binding);
+        self
     }
 
     #[must_use]
