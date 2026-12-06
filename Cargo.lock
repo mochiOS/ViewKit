@@ -3409,6 +3409,22 @@ dependencies = [
 ]
 
 [[patch.unused]]
+name = "mochios-appcore"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "mochios-device-consent"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "mochios-file-publication"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "mochios-linker-driver"
+version = "0.1.0"
+
+[[patch.unused]]
 name = "mochi-user-newlib-runtime"
 version = "0.1.0"
 
@@ -3505,6 +3521,18 @@ name = "mochios-virtio-gpu-protocol"
 version = "0.1.0"
 
 [[patch.unused]]
+name = "mochios-mdriver-protocol"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "ext4plus"
+version = "0.1.0-rc.2"
+
+[[patch.unused]]
+name = "mboot-protocol"
+version = "0.1.0"
+
+[[patch.unused]]
 name = "mochios-boot-selection"
 version = "0.1.0"
 
@@ -3517,30 +3545,6 @@ name = "mochios-system-image"
 version = "0.1.0"
 
 [[patch.unused]]
-name = "bootui"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-appcore"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-device-consent"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-file-publication"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mochios-linker-driver"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "mboot-protocol"
-version = "0.1.0"
-
-[[patch.unused]]
 name = "mnu"
 version = "0.1.0"
 
@@ -3549,9 +3553,5 @@ name = "plugkit"
 version = "0.1.0"
 
 [[patch.unused]]
-name = "ext4plus"
-version = "0.1.0-rc.2"
-
-[[patch.unused]]
-name = "mochios-mdriver-protocol"
+name = "bootui"
 version = "0.1.0"

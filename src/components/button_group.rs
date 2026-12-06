@@ -7,7 +7,7 @@ use crate::{
     animation::Animation,
     event::{EventContext, EventResult, ViewEvent},
     geometry::{Rect, Size},
-    theme::{ButtonDesign, Motion},
+    theme::Motion,
     view::{Constraints, MeasureContext, PaintContext, View},
 };
 
@@ -80,11 +80,8 @@ impl ButtonGroup {
             .collect()
     }
 
-    fn overflow_menu(&self, visible: usize, design: ButtonDesign) -> MenuButton {
-        let mut menu = self.overflow.clone();
-        if design == ButtonDesign::Material3Expressive {
-            menu = menu.tone(IconButtonTone::Accent);
-        }
+    fn overflow_menu(&self, visible: usize, tone: IconButtonTone) -> MenuButton {
+        let mut menu = self.overflow.clone().tone(tone);
         for button in &self.buttons[visible..] {
             menu = menu.button_action(Rc::clone(button));
         }
@@ -92,7 +89,7 @@ impl ButtonGroup {
     }
 
     fn row(&self, bounds: Rect, context: &mut MeasureContext<'_>) -> Row {
-        let (gap, _) = context.theme.button_design.standard_group(context.theme);
+        let gap = context.theme.button_design.standard_group(context.theme).gap;
         let height = bounds.size.height.max(0.0);
         let width = bounds.size.width.max(0.0);
         let sizes = self.button_sizes(height, context);
@@ -195,7 +192,7 @@ fn expand_active(widths: &mut [f32], padding: impl Fn(usize) -> f32, active: usi
 impl View for ButtonGroup {
     fn measure(&self, limits: Constraints, context: &mut MeasureContext<'_>) -> Size {
         let sizes = self.button_sizes(limits.maximum.height, context);
-        let (gap, _) = context.theme.button_design.standard_group(context.theme);
+        let gap = context.theme.button_design.standard_group(context.theme).gap;
         let width = row_width(&sizes, gap);
         let mut height = sizes.iter().map(|size| size.height).fold(0.0, f32::max);
         if width > limits.maximum.width {
@@ -215,7 +212,7 @@ impl View for ButtonGroup {
                 text_measurer: &mut *context.text_measurer,
             },
         );
-        let (gap, ratio) = theme.button_design.standard_group(theme);
+        let tokens = theme.button_design.standard_group(theme);
         let base = row
             .buttons
             .iter()
@@ -232,7 +229,7 @@ impl View for ButtonGroup {
                 &mut target,
                 |i| (2.0 * self.buttons[i].compressible_horizontal_padding(theme)).min(base[i]),
                 active,
-                ratio,
+                tokens.pressed_width_growth,
             );
         }
         let (widths, next) =
@@ -245,14 +242,14 @@ impl View for ButtonGroup {
         for (rect, width) in row.buttons.iter_mut().zip(widths) {
             rect.origin.x = x;
             rect.size.width = width;
-            x += width + gap;
+            x += width + tokens.gap;
         }
         for ((button, rect), base_width) in self.buttons.iter().zip(&row.buttons).zip(base) {
             let padding = button.horizontal_padding(theme) + (rect.size.width - base_width) / 2.0;
             button.paint_with_horizontal_padding(*rect, context, padding.max(0.0));
         }
         if let Some(rect) = row.overflow {
-            self.overflow_menu(row.buttons.len(), theme.button_design)
+            self.overflow_menu(row.buttons.len(), tokens.overflow_tone)
                 .paint(rect, context);
         }
         self.state.borrow_mut().painted = Some((bounds, self.buttons.len(), row));
@@ -281,8 +278,10 @@ impl View for ButtonGroup {
             }
         }
         if let Some(rect) = row.overflow {
+            let theme = context.theme();
+            let tokens = theme.button_design.standard_group(theme);
             result = result.merge(
-                self.overflow_menu(row.buttons.len(), context.theme().button_design)
+                self.overflow_menu(row.buttons.len(), tokens.overflow_tone)
                     .handle_event(rect, event, context),
             );
         }
@@ -297,7 +296,7 @@ mod tests {
         draw_command::{DisplayList, DrawCommand},
         geometry::Point,
         platform::{Key, KeyModifiers, PointerButton},
-        theme::Theme,
+        theme::{ControlVisualState, Theme},
         typography::TextMeasurer,
     };
     use std::cell::Cell;
@@ -424,6 +423,32 @@ mod tests {
             &mut context,
         );
         assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn standard_group_paints_the_provider_overflow_background() {
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let group = ButtonGroup::new("More actions")
+                .button(Button::new("A command that will be in the overflow menu"));
+            let bounds = Rect::new(0.0, 0.0, 60.0, 48.0);
+            let mut text = TextMeasurer::new();
+            let mut list = DisplayList::new();
+            group.paint(
+                bounds,
+                &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text),
+            );
+            let state = group.state.borrow();
+            let row = &state.painted.as_ref().unwrap().2;
+            let overflow = row.overflow.expect("A narrow group has an overflow menu");
+            assert!(row.buttons.is_empty());
+            let expected = theme.button_design.tokens(&theme).accent
+                .resolve(ControlVisualState::Rest).background;
+            assert!(list.commands().iter().any(|command| matches!(
+                command,
+                DrawCommand::FillRoundedRect { rect, color, .. }
+                    if *rect == overflow && *color == expected
+            )));
+        }
     }
 
     #[test]

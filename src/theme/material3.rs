@@ -7,20 +7,28 @@
 //! and 0/5 for neutral/neutral-variant.
 //! Sizes below are logical desktop units. Touch controls use a larger target.
 
+use super::button_design::ButtonGroupTokens;
 use super::{
     BrowserTokens, ButtonDesign, Color, ColorTokens, ControlAppearance, ControlMetrics,
     ControlVisualState, CornerRadius, DesignSystem, Motion, MotionTokens, RadiusTokens, Shadow,
     ShadowSet, ShadowStyle, ShellTokens, SnackbarTokens, Theme,
 };
 use crate::{
-    components::{FloatingToolbarStyle, NavigationPresentation, SplitButtonSize, SplitButtonStyle, SymbolSet},
+    components::{
+        FloatingToolbarStyle, IconButtonTone, NavigationPresentation, SplitButtonSize,
+        SplitButtonStyle, SymbolSet,
+    },
     geometry::Size,
     typography::{FontFamily, FontWeight, TextStyle, Typography},
 };
 
 pub(super) const SMALL_RADIUS: f32 = 8.0;
 // StandardButtonGroupSmallTokens 41.1.19 uses Space150 and 15% expansion.
-pub(super) const STANDARD_BUTTON_GROUP: (f32, f32) = (12.0, 0.15);
+pub(super) const STANDARD_BUTTON_GROUP: ButtonGroupTokens = ButtonGroupTokens {
+    gap: 12.0,
+    pressed_width_growth: 0.15,
+    overflow_tone: IconButtonTone::Accent,
+};
 
 pub(super) fn navigation(theme: &Theme, presentation: NavigationPresentation) -> super::design::NavigationTokens {
     use NavigationPresentation::*;

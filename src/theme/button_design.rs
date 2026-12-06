@@ -3,7 +3,7 @@ use super::{
     Theme,
 };
 use crate::{
-    components::{ButtonSize, SplitButtonSize, SplitButtonStyle},
+    components::{ButtonSize, IconButtonTone, SplitButtonSize, SplitButtonStyle},
     typography::TextStyle,
 };
 
@@ -14,6 +14,12 @@ pub enum ButtonDesign {
     #[default]
     Omochi,
     Material3Expressive,
+}
+
+pub(crate) struct ButtonGroupTokens {
+    pub gap: f32,
+    pub pressed_width_growth: f32,
+    pub overflow_tone: IconButtonTone,
 }
 
 pub(crate) struct SplitButtonTokens {
@@ -146,9 +152,13 @@ impl ButtonDesign {
         }
     }
 
-    pub(crate) fn standard_group(self, theme: &Theme) -> (f32, f32) {
+    pub(crate) fn standard_group(self, theme: &Theme) -> ButtonGroupTokens {
         match self {
-            Self::Omochi => (theme.spacing.small, 0.0),
+            Self::Omochi => ButtonGroupTokens {
+                gap: theme.spacing.small,
+                pressed_width_growth: 0.0,
+                overflow_tone: IconButtonTone::Plain,
+            },
             Self::Material3Expressive => super::material3::STANDARD_BUTTON_GROUP,
         }
     }
