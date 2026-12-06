@@ -713,6 +713,24 @@ impl EventDispatcher {
             scope_changed || self.focused != previous_focus || deferred.is_some();
     }
 
+    pub(crate) fn has_pending_keyboard_focus(&self) -> bool {
+        self.pending_focus_request
+    }
+
+    pub(crate) fn deliver_pending_keyboard_focus(
+        &mut self,
+        root: &dyn View,
+        bounds: Rect,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        if !std::mem::take(&mut self.pending_focus_request) {
+            return EventResult::Ignored;
+        }
+        context.modifiers = self.modifiers;
+        context.focus_visible = self.focus_visible;
+        self.deliver_keyboard_focus(root, bounds, context)
+    }
+
     fn next_focus(&self, backwards: bool) -> Option<FocusTarget> {
         let count = self.focus_order.len();
         if count == 0 {
@@ -856,9 +874,7 @@ impl EventDispatcher {
             }
         }
 
-        if std::mem::take(&mut self.pending_focus_request) {
-            result = result.merge(self.deliver_keyboard_focus(root, bounds, context));
-        }
+        result = result.merge(self.deliver_pending_keyboard_focus(root, bounds, context));
 
         if let PlatformEvent::KeyPressed {
             key: Key::Tab,

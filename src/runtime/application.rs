@@ -1077,20 +1077,7 @@ where
                 commands.extend(context.take_command_requests());
             }
 
-            if let Some(captured) = context.take_keyboard_capture_request() {
-                if !window.set_keyboard_capture(captured) && captured {
-                    root.handle_event(
-                        viewport.logical_bounds(),
-                        &crate::event::ViewEvent::KeyboardCaptureDenied,
-                        &mut context,
-                    );
-                    // A denied panel may close itself. Apply its release,
-                    // but never recursively retry an acquisition here.
-                    if context.take_keyboard_capture_request() == Some(false) {
-                        window.set_keyboard_capture(false);
-                    }
-                }
-            }
+            apply_keyboard_capture(window, root, viewport.logical_bounds(), &mut context);
 
             (
                 context.redraw_request(),
@@ -1222,6 +1209,27 @@ where
             }
             if cx.take_keyboard_capture_request() == Some(false) {
                 window.set_keyboard_capture(false);
+            }
+        }
+        // The platform may have delivered the key release before this frame.
+        // Apply the resolved target now so the focus cue can repaint without input.
+        if state.event_dispatcher.has_pending_keyboard_focus() {
+            let mut cx = EventContext::new(
+                &self.theme,
+                &self.theme.typography,
+                &mut state.text_measurer,
+            )
+            .with_environment(state.environment);
+            let focus_view: &dyn View = match state.alert.as_ref() {
+                Some(alert) => alert.view.as_ref(),
+                None => state.root.as_ref().expect("root view must exist after ensure_root"),
+            };
+            state.event_dispatcher.deliver_pending_keyboard_focus(focus_view, viewport_bounds, &mut cx);
+            apply_keyboard_capture(window, focus_view, viewport_bounds, &mut cx);
+            let redraw = redraw_after_event(crate::state::has_state_changed(), cx.redraw_request());
+            if redraw.is_requested() {
+                state.pending_redraw = state.pending_redraw.merge(redraw);
+                window.request_redraw();
             }
         }
         window.update_accessibility(&state.accessibility_nodes);
@@ -1560,6 +1568,24 @@ fn paint_fallback_context_menu(
             ),
             context,
         );
+    }
+}
+
+fn apply_keyboard_capture(
+    window: &dyn PlatformWindow,
+    root: &dyn View,
+    bounds: Rect,
+    context: &mut EventContext<'_>,
+) {
+    if let Some(captured) = context.take_keyboard_capture_request()
+        && !window.set_keyboard_capture(captured)
+        && captured
+    {
+        root.handle_event(bounds, &crate::event::ViewEvent::KeyboardCaptureDenied, context);
+        // A denied panel may close itself. Apply its release without retrying acquisition.
+        if context.take_keyboard_capture_request() == Some(false) {
+            window.set_keyboard_capture(false);
+        }
     }
 }
 
@@ -2371,6 +2397,90 @@ mod tests {
 
         let _ = runtime.draw(&TestWindow(WindowId::PRIMARY), &mut display_list);
         assert_eq!(builds.get(), 2);
+    }
+
+
+    #[test]
+    fn drawing_delivers_layout_focus_without_another_input_event() {
+        use crate::components::{Button, ButtonInteractionState};
+        use crate::event::{EventResult, ViewEvent};
+        use crate::platform::{Key, KeyModifiers, PlatformEvent};
+
+        #[derive(Clone)]
+        struct MonthView {
+            current: ButtonInteractionState,
+            next: ButtonInteractionState,
+            advanced: Rc<Cell<bool>>,
+        }
+
+        impl MonthView {
+            fn selected_button(&self) -> Button {
+                if self.advanced.get() {
+                    Button::with_interaction_and_label(self.next.clone(), "February 15")
+                } else {
+                    Button::with_interaction_and_label(self.current.clone(), "January 15")
+                }
+            }
+        }
+
+        impl View for MonthView {
+            fn measure(&self, constraints: Constraints, _: &mut MeasureContext<'_>) -> Size {
+                constraints.constrain(Size::new(100.0, 100.0))
+            }
+
+            fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
+                self.selected_button().paint(bounds, context);
+            }
+
+            fn handle_event(&self, bounds: Rect, event: &ViewEvent, cx: &mut EventContext<'_>) -> EventResult {
+                if matches!(event, ViewEvent::KeyPressed { key: Key::PageDown, .. }) {
+                    self.advanced.set(true);
+                    cx.request_keyboard_focus_after_layout(self.next.identity());
+                    cx.request_redraw_in(bounds);
+                    return EventResult::Consumed;
+                }
+                self.selected_button().handle_event(bounds, event, cx)
+            }
+        }
+
+        impl App for MonthView {
+            type Body = MonthView;
+
+            fn new() -> Self {
+                Self {
+                    current: ButtonInteractionState::new(),
+                    next: ButtonInteractionState::new(),
+                    advanced: Rc::new(Cell::new(false)),
+                }
+            }
+
+            fn window(&self) -> WindowOptions {
+                WindowOptions::new("Layout focus test")
+            }
+
+            fn body(&self, _: &ViewContext) -> Self::Body {
+                self.clone()
+            }
+        }
+
+        let app = MonthView::new();
+        let next = app.next.clone();
+        let current = app.current.clone();
+        let mut runtime = ApplicationRuntime::new(app);
+        let window = TestWindow(WindowId::PRIMARY);
+        let modifiers = KeyModifiers::default();
+        runtime.handle_event(PlatformEvent::Focused(true), &window);
+        runtime.draw(&window, &mut DisplayList::new());
+        runtime.handle_event(PlatformEvent::KeyPressed { key: Key::Tab, modifiers }, &window);
+        assert!(current.is_focused());
+        runtime.handle_event(PlatformEvent::KeyPressed { key: Key::PageDown, modifiers }, &window);
+        runtime.handle_event(PlatformEvent::KeyReleased { key: Key::PageDown, modifiers }, &window);
+
+        runtime.draw(&window, &mut DisplayList::new());
+        assert!(next.is_focused(), "resolved focus must be delivered during the draw");
+        runtime.draw(&window, &mut DisplayList::new());
+        assert!(runtime.accessibility_nodes(window.id()).iter().any(|node|
+            node.label.as_deref() == Some("February 15") && node.focused));
     }
 
     struct PaintMutationApp {
