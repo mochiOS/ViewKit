@@ -864,7 +864,14 @@ impl EventDispatcher {
         }
 
         if let PlatformEvent::Focused(focused) = event {
+            let activating = *focused && !self.window_focused;
             self.window_focused = *focused;
+            if activating && self.focused.is_none() && !self.focus_scopes.is_empty() {
+                // Native panels can paint their modal scope before the compositor
+                // grants keyboard ownership and sends the activation event.
+                self.focused = self.focus_order.first().copied();
+                self.pending_focus_request = self.focused.is_some();
+            }
             if !focused {
                 self.touch_pointer = None;
                 self.touch_emulating = false;
@@ -1783,6 +1790,41 @@ mod identified_focus_tests {
             }
             EventResult::Ignored
         }
+    }
+
+    #[test]
+    fn a_modal_drawn_before_window_activation_focuses_its_first_control() {
+        let bounds = Rect::new(0.0, 0.0, 300.0, 200.0);
+        let mut scope = AccessibilityNode::new(crate::accessibility::AccessibilityRole::Dialog, bounds);
+        scope.focus_scope = true;
+        let mut search = AccessibilityNode::new(
+            crate::accessibility::AccessibilityRole::TextField, Rect::new(10.0, 10.0, 100.0, 30.0));
+        search.focusable = true;
+        search.identity = Some(AccessibilityIdentity::default());
+        let mut item = AccessibilityNode::new(
+            crate::accessibility::AccessibilityRole::Button, Rect::new(10.0, 60.0, 72.0, 72.0));
+        item.focusable = true;
+        item.identity = Some(AccessibilityIdentity::default());
+        let mut dispatcher = EventDispatcher::new();
+        dispatcher.set_accessibility_nodes(&[scope, search.clone(), item.clone()]);
+        let theme = Theme::MATERIAL_LIGHT;
+        let mut text = TextMeasurer::new();
+        let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+        let view = FocusRecorder(std::cell::Cell::new(None));
+        assert_eq!(dispatcher.focused, None);
+
+        dispatcher.dispatch(&view, bounds, &PlatformEvent::Focused(true), &mut context);
+        assert_eq!(view.0.get(), search.identity, "activation must focus the modal's first control");
+        assert!(!context.focus_visible());
+        dispatcher.dispatch(&view, bounds, &PlatformEvent::KeyPressed {
+            key: Key::Tab, modifiers: KeyModifiers::default(),
+        }, &mut context);
+        assert_eq!(view.0.get(), item.identity);
+        assert!(context.focus_visible());
+
+        // Reaffirming activation must not return focus to the search field.
+        dispatcher.dispatch(&view, bounds, &PlatformEvent::Focused(true), &mut context);
+        assert_eq!(view.0.get(), item.identity);
     }
 
     #[test]
