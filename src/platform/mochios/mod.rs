@@ -1619,6 +1619,11 @@ where
         codepoint: u32,
         modifiers: KeyModifiers,
     ) -> Option<PlatformEvent> {
+        // The physical Tab key already reached the focused view. Sending a
+        // second text event would steal focus from the next control or indent twice.
+        if keycode == KEY_TAB {
+            return None;
+        }
         if modifiers.shortcut() {
             return (keycode == KEY_A).then_some(PlatformEvent::SelectAll);
         }
@@ -1631,9 +1636,6 @@ where
         }
         Some(match keycode {
             KEY_BACKSPACE => PlatformEvent::Backspace,
-            KEY_TAB => PlatformEvent::TextInput {
-                text: String::from("\t"),
-            },
             KEY_ENTER => PlatformEvent::TextInput {
                 text: String::from("\n"),
             },

@@ -2537,6 +2537,30 @@ fn caret_state(interaction: &TextEditorInteractionState, now: Instant) -> (bool,
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_physical_tab_indents_a_focused_editor_once() {
+        use crate::event::EventDispatcher;
+        use crate::platform::{KeyModifiers, PlatformEvent};
+
+        let state = TextEditorInteractionState::new();
+        state.set_value("hello");
+        state.set_selection(0..0);
+        let editor = TextEditor::with_interaction(state.clone());
+        let theme = Theme::MATERIAL_LIGHT;
+        let mut text = TextMeasurer::new();
+        let bounds = Rect::new(0.0, 0.0, 300.0, 100.0);
+        let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+        editor.handle_event(bounds, &ViewEvent::KeyboardFocusRequested { bounds: Some(bounds) }, &mut context);
+        let mut dispatcher = EventDispatcher::new();
+        let result = dispatcher.dispatch(&editor, bounds, &PlatformEvent::KeyPressed {
+            key: Key::Tab,
+            modifiers: KeyModifiers::default(),
+        }, &mut context);
+        assert!(result.is_consumed());
+        assert_eq!(state.value(), "    hello");
+        assert_eq!(state.selection(), 4..4);
+    }
+
+    #[test]
     fn compact_content_insets_share_paint_hit_testing_and_caret_geometry() {
         let state = TextEditorInteractionState::new();
         state.set_value("abc\ndef");
