@@ -226,6 +226,19 @@ impl Scroll {
         self
     }
 
+    /// The width excluded from content when vertical scrollbar space is
+    /// reserved. Layouts can add this fixed amount when sizing an outer pane.
+    pub fn vertical_scrollbar_space(tokens: ScrollBarTokens) -> f32 {
+        let thickness = finite_positive(tokens.thickness);
+        if thickness == 0.0 {
+            return 0.0;
+        }
+        thickness
+            + finite_non_negative(tokens.inset)
+            + finite_non_negative(tokens.horizontal_offset)
+            + SCROLLBAR_POINTER_SLOP
+    }
+
     pub fn content<C>(mut self, content: C) -> Self
     where
         C: IntoStackChild,
@@ -270,18 +283,13 @@ impl Scroll {
     }
 
     fn content_viewport(&self, bounds: Rect, tokens: ScrollBarTokens) -> Rect {
-        let thickness = finite_positive(tokens.thickness);
         if !self.reserves_vertical_scrollbar_space
             || !self.axis.allows_vertical()
             || self.scrollbar_visibility == ScrollBarVisibility::Hidden
-            || thickness == 0.0
         {
             return bounds;
         }
-        let track_and_target = thickness
-            + finite_non_negative(tokens.inset)
-            + finite_non_negative(tokens.horizontal_offset)
-            + SCROLLBAR_POINTER_SLOP;
+        let track_and_target = Self::vertical_scrollbar_space(tokens);
         Rect::new(
             bounds.origin.x,
             bounds.origin.y,
