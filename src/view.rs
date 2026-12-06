@@ -245,6 +245,19 @@ impl<'a> PaintContext<'a> {
         self.accessibility_nodes = nodes;
     }
 
+    /// Keep the accessibility targets of a clipped view inside its visible area.
+    pub(crate) fn with_accessibility_clip(&mut self, bounds: Rect, paint: impl FnOnce(&mut Self)) {
+        let existing = self.accessibility_nodes.as_ref().map_or(0, |nodes| nodes.len());
+        paint(self);
+        if let Some(nodes) = self.accessibility_nodes.as_deref_mut() {
+            let mut index = 0;
+            nodes.retain(|node| {
+                index += 1;
+                index <= existing || bounds.intersection(node.bounds) == Some(node.bounds)
+            });
+        }
+    }
+
     pub fn record_accessibility(&mut self, node: AccessibilityNode) {
         if node.bounds.is_empty() {
             return;

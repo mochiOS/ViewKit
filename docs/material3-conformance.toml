@@ -471,3 +471,11 @@ reference = "https://m3.material.io/components/menus/accessibility"
 cargo_tests = [
     "components::menu::compact_tests::menu_keyboard_traverses_enabled_actions_at_both_densities",
 ]
+
+[[rule]]
+id = "material-scrollable-menu"
+title = "Long menus expose visible choices and reveal the keyboard target with its check state"
+reference = "https://developer.android.com/develop/ui/compose/components/menu"
+cargo_tests = [
+    "components::menu::compact_tests::scrollable_menu_reveals_the_last_keyboard_target_and_keeps_its_check_state",
+]

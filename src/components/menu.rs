@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
@@ -11,7 +11,7 @@ use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
 use super::{
     Button, ButtonInteractionState, ButtonStyle, Divider, HStack, Padding, Spacer, Surface, Text,
-    VStack, ZStackAlignment,
+    Icon, Scroll, ScrollState, SymbolName, VStack, ZStackAlignment,
 };
 
 type Callback = Rc<RefCell<Box<dyn FnMut()>>>;
@@ -61,6 +61,8 @@ pub struct MenuItem {
 
     enabled: bool,
     danger: bool,
+    checked: bool,
+    frame: Option<Rc<Cell<Rect>>>,
 
     interaction: ButtonInteractionState,
     on_select: Option<Callback>,
@@ -80,6 +82,8 @@ impl MenuItem {
 
             enabled: true,
             danger: false,
+            checked: false,
+            frame: None,
 
             interaction,
             on_select: None,
@@ -98,6 +102,11 @@ impl MenuItem {
 
     pub fn danger(mut self, danger: bool) -> Self {
         self.danger = danger;
+        self
+    }
+
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
         self
     }
 
@@ -145,8 +154,15 @@ impl MenuItem {
         };
         let mut content = HStack::new()
             .alignment(StackAlignment::Center)
-            .gap(StackGap::Medium)
-            .child(label.layout().flex_grow(1.0));
+            .gap(StackGap::Medium);
+        if self.checked {
+            content = content.child(
+                Icon::new(SymbolName::Checkmark)
+                    .size(theme.layout.compact_icon_size)
+                    .color(foreground),
+            );
+        }
+        content = content.child(label.layout().flex_grow(1.0));
 
         if let Some(shortcut) = self.shortcut.as_ref() {
             content = content.child(
@@ -200,6 +216,10 @@ impl MenuItem {
                 .content(content),
             );
 
+        if self.checked {
+            button = button.accessibility_checked(true);
+        }
+
         if let Some(on_select) = self.on_select.as_ref() {
             let on_select = Rc::clone(on_select);
 
@@ -220,6 +240,9 @@ impl View for MenuItem {
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
+        if let Some(frame) = self.frame.as_ref() {
+            frame.set(bounds);
+        }
         self.button(context.theme).paint(bounds, context);
     }
 
@@ -234,10 +257,25 @@ impl View for MenuItem {
     }
 }
 
+struct MenuFocus {
+    interaction: ButtonInteractionState,
+    frame: Option<Rc<Cell<Rect>>>,
+}
+
+impl MenuFocus {
+    fn visible_in(&self, viewport: Rect) -> bool {
+        self.frame.as_ref().is_none_or(|frame| {
+            let frame = frame.get();
+            viewport.intersection(frame) == Some(frame)
+        })
+    }
+}
+
 pub struct Menu {
-    content: VStack,
+    content: Rc<VStack>,
     compact: bool,
-    enabled_items: Vec<ButtonInteractionState>,
+    scroll: Option<ScrollState>,
+    enabled_items: Vec<MenuFocus>,
     height: f32,
 }
 
@@ -245,11 +283,12 @@ impl Default for Menu {
     fn default() -> Self {
         Self {
             compact: false,
+            scroll: None,
             enabled_items: Vec::new(),
             height: 0.0,
-            content: VStack::new()
+            content: Rc::new(VStack::new()
                 .alignment(StackAlignment::Stretch)
-                .gap(StackGap::None),
+                .gap(StackGap::None)),
         }
     }
 }
@@ -265,10 +304,18 @@ impl Menu {
         self
     }
 
+    /// Fits the menu in a short viewport and reveals the keyboard-focused choice.
+    /// Configure this before adding items so their geometry can be tracked.
+    pub fn scrollable(mut self) -> Self {
+        self.scroll = Some(ScrollState::new());
+        self
+    }
+
     /// Separates semantic groups with whitespace.
     pub fn group(mut self) -> Self {
         self.height += Theme::current().menu.compact_group_gap;
-        self.content = std::mem::take(&mut self.content).child(
+        let content = Rc::get_mut(&mut self.content).expect("layout is not retained while adding menu items");
+        *content = std::mem::take(content).child(
             Spacer::new()
                 .into_stack_child()
                 .height(Theme::current().menu.compact_group_gap),
@@ -280,16 +327,24 @@ impl Menu {
         item.compact = self.compact;
         self.height += item.minimum_height(&Theme::current());
         if item.enabled {
-            self.enabled_items.push(item.interaction.clone());
+            if self.scroll.is_some() {
+                item.frame = Some(Rc::new(Cell::new(Rect::new(0.0, 0.0, 0.0, 0.0))));
+            }
+            self.enabled_items.push(MenuFocus {
+                interaction: item.interaction.clone(),
+                frame: item.frame.clone(),
+            });
         }
-        self.content = std::mem::take(&mut self.content).child(item);
+        let content = Rc::get_mut(&mut self.content).expect("layout is not retained while adding menu items");
+        *content = std::mem::take(content).child(item);
         self
     }
 
     pub fn separator(mut self) -> Self {
         let spacing = Theme::current().spacing.extra_small;
         self.height += spacing * 2.0 + Theme::current().divider.thickness;
-        self.content = std::mem::take(&mut self.content)
+        let content = Rc::get_mut(&mut self.content).expect("layout is not retained while adding menu items");
+        *content = std::mem::take(content)
             .child(Spacer::new().into_stack_child().height(spacing))
             .child(Divider::new())
             .child(Spacer::new().into_stack_child().height(spacing));
@@ -322,10 +377,23 @@ impl Menu {
         )
     }
 
+    fn scrolled_card(&self, state: &ScrollState, theme: &Theme) -> Surface<Scroll> {
+        let (radius, padding) = if self.compact {
+            (crate::theme::CornerRadius::Custom(theme.menu.compact_radius), theme.menu.compact_padding)
+        } else {
+            (theme.menu.surface_radius, theme.card.compact_padding)
+        };
+        Surface::floating().radius(radius).content(
+            Scroll::new(state.clone()).content(
+                Padding::all(padding).content(self.content.clone()),
+            ),
+        )
+    }
+
     fn card(&self, theme: &Theme) -> Surface<Padding<ViewRef<'_, VStack>>> {
         Surface::floating()
             .radius(theme.menu.surface_radius)
-            .content(Padding::all(theme.card.compact_padding).content(ViewRef::new(&self.content)))
+            .content(Padding::all(theme.card.compact_padding).content(ViewRef::new(self.content.as_ref())))
     }
 }
 
@@ -333,7 +401,7 @@ impl View for Menu {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         if self.compact {
             Padding::all(context.theme.menu.compact_padding)
-                .content(ViewRef::new(&self.content))
+                .content(ViewRef::new(self.content.as_ref()))
                 .measure(constraints, context)
         } else {
             self.card(context.theme).measure(constraints, context)
@@ -344,14 +412,17 @@ impl View for Menu {
         let mut node = AccessibilityNode::new(AccessibilityRole::Menu, bounds);
         node.focus_scope = self.compact;
         context.record_accessibility(node);
-        if self.compact {
+        if let Some(scroll) = self.scroll.as_ref() {
+            let card = self.scrolled_card(scroll, context.theme);
+            context.with_accessibility_clip(bounds, |context| card.paint(bounds, context));
+        } else if self.compact {
             Surface::floating()
                 .radius(crate::theme::CornerRadius::Custom(
                     context.theme.menu.compact_radius,
                 ))
                 .paint(bounds, context);
             Padding::all(context.theme.menu.compact_padding)
-                .content(ViewRef::new(&self.content))
+                .content(ViewRef::new(self.content.as_ref()))
                 .paint(bounds, context);
         } else {
             self.card(context.theme).paint(bounds, context);
@@ -373,7 +444,9 @@ impl View for Menu {
             && !enabled.is_empty()
         {
             let count = enabled.len();
-            let current = enabled.iter().position(ButtonInteractionState::is_focused);
+            let current = enabled.iter().position(|item| {
+                item.interaction.is_focused() && item.visible_in(bounds)
+            });
             let next = match key {
                 Key::ArrowDown => current.map_or(0, |index| (index + 1) % count),
                 Key::ArrowUp => current.map_or(count - 1, |index| (index + count - 1) % count),
@@ -381,12 +454,31 @@ impl View for Menu {
                 Key::End => count - 1,
                 _ => unreachable!("only menu navigation keys reach this branch"),
             };
-            context.request_keyboard_focus_after_layout(enabled[next].identity());
+            let item = &enabled[next];
+            if let (Some(scroll), Some(frame)) = (self.scroll.as_ref(), item.frame.as_ref()) {
+                let frame = frame.get();
+                let top = frame.origin.y - bounds.origin.y;
+                let bottom = top + frame.size.height - bounds.size.height;
+                let advance = if top < 0.0 || frame.size.height > bounds.size.height {
+                    top
+                } else {
+                    bottom.max(0.0)
+                };
+                scroll.scroll_by(0.0, advance);
+            }
+            context.request_keyboard_focus_after_layout(item.interaction.identity());
             return EventResult::Consumed;
         }
-        if self.compact {
+        if let Some(scroll) = self.scroll.as_ref() {
+            if matches!(event, ViewEvent::KeyPressed { key: Key::Enter | Key::Space, .. })
+                && !enabled.iter().any(|item| item.interaction.is_focused() && item.visible_in(bounds))
+            {
+                return EventResult::Ignored;
+            }
+            self.scrolled_card(scroll, context.theme).handle_event(bounds, event, context)
+        } else if self.compact {
             Padding::all(context.theme.menu.compact_padding)
-                .content(ViewRef::new(&self.content))
+                .content(ViewRef::new(self.content.as_ref()))
                 .handle_event(bounds, event, context)
         } else {
             self.card(context.theme())
@@ -510,6 +602,55 @@ mod compact_tests {
                 assert!(activated.get());
             }
         }
+    }
+
+    #[test]
+    fn scrollable_menu_reveals_the_last_keyboard_target_and_keeps_its_check_state() {
+        use crate::draw_command::DisplayList;
+        use crate::event::EventDispatcher;
+        use crate::platform::PlatformEvent;
+
+        let theme = Theme::MATERIAL_LIGHT;
+        let mut menu = Menu::new().scrollable();
+        let selected = Rc::new(Cell::new(None));
+        for number in 1..=14 {
+            let selected = selected.clone();
+            menu = menu.item(MenuItem::new(format!("Item {number}"))
+                .checked(number == 14)
+                .on_select(move || selected.set(Some(number))));
+        }
+        let bounds = Rect::new(20.0, 20.0, 280.0, 160.0);
+        let mut text = TextMeasurer::new();
+        let paint = || {
+            let mut display = DisplayList::new();
+            let mut text = TextMeasurer::new();
+            text.set_font_scale(24.0 / 13.0);
+            let mut nodes = Vec::new();
+            menu.paint(bounds, &mut PaintContext::new(
+                &mut display, &theme, &theme.typography, &mut text,
+            ).with_accessibility_nodes(&mut nodes));
+            nodes
+        };
+        let nodes = paint();
+        assert!(nodes.iter().any(|node| node.label.as_deref() == Some("Item 1")));
+        assert!(!nodes.iter().any(|node| node.label.as_deref() == Some("Item 14")));
+        text.set_font_scale(24.0 / 13.0);
+        let mut input = EventContext::new(&theme, &theme.typography, &mut text);
+        let mut dispatcher = EventDispatcher::new();
+        let key = |key| PlatformEvent::KeyPressed { key, modifiers: KeyModifiers::default() };
+        dispatcher.dispatch(&menu, bounds, &PlatformEvent::Focused(true), &mut input);
+        dispatcher.set_accessibility_nodes(&nodes);
+        dispatcher.dispatch(&menu, bounds, &key(Key::End), &mut input);
+        let nodes = paint();
+        let last = nodes.iter().find(|node| node.label.as_deref() == Some("Item 14")).unwrap();
+        assert_eq!(last.checked, Some(true));
+        assert_eq!(bounds.intersection(last.bounds), Some(last.bounds));
+        dispatcher.set_accessibility_nodes(&nodes);
+        dispatcher.dispatch(&menu, bounds, &key(Key::Enter), &mut input);
+        assert_eq!(selected.get(), Some(14));
+        dispatcher.dispatch(&menu, bounds, &PlatformEvent::PointerMoved { x: 100.0, y: 80.0 }, &mut input);
+        dispatcher.dispatch(&menu, bounds, &PlatformEvent::Scroll { delta_x: 0.0, delta_y: -5000.0 }, &mut input);
+        assert!(paint().iter().any(|node| node.label.as_deref() == Some("Item 1")));
     }
 
     #[test]
