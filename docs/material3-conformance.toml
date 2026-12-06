@@ -494,3 +494,27 @@ cargo_tests = [
     "components::button::compatibility_tests::labelled_buttons_keep_the_complete_line_at_large_text_sizes",
     "components::action_toolbar::tests::docked_actions_keep_enlarged_labels_and_their_hit_regions_inside",
 ]
+
+[[rule]]
+id = "native-files-keyboard-light"
+title = "The Japanese light desktop preserves the query, shows focus on Files, and opens Files using Space"
+reference = "https://m3.material.io/foundations/accessible-design/overview"
+lab_profile = "light-material"
+lab_directory = "keyboard-library-files-light"
+boot_appearance = "light-material"
+require_kvm = true
+files_keyboard_launch = true
+guest_settings_language = "Japanese"
+checkpoints = ["sign-in", "desktop", "touch-opens-application-library", "library-filter-to-files", "library-files-tab-focus", "library-files-keyboard-launch"]
+
+[[rule]]
+id = "native-files-keyboard-dark"
+title = "The English dark desktop preserves the query, shows focus on Files, and opens Files using Space"
+reference = "https://m3.material.io/foundations/accessible-design/overview"
+lab_profile = "dark-material"
+lab_directory = "keyboard-library-files-dark"
+boot_appearance = "dark-material"
+require_kvm = true
+files_keyboard_launch = true
+guest_settings_language = "English"
+checkpoints = ["sign-in", "desktop", "touch-opens-application-library", "library-filter-to-files", "library-files-tab-focus", "library-files-keyboard-launch"]

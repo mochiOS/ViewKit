@@ -81,6 +81,22 @@ def verify_lab(rule, evidence, revision, digest):
                 return "failed", "The guest did not run with verified KVM acceleration."
         if report["passed"] is not True or report["failures"] != []:
             return "failed", "Product Lab reported a failing scenario."
+        if rule.get("files_keyboard_launch"):
+            if "trialSources" in report:
+                return "failed", "The Files keyboard rule requires the reviewed full image."
+            keyboard = report["keyboardLibrary"]
+            if (
+                keyboard.get("filteredFor") != "org.mochios.files"
+                or keyboard.get("tabFocusVisible") is not True
+                or keyboard.get("activatedBy") != "Space"
+                or keyboard.get("filesWindowVisible") is not True
+            ):
+                return "failed", "The file query, keyboard focus, or Space activation was not verified."
+            if (
+                report["configuredSettingsLanguage"] != rule["guest_settings_language"]
+                or "font_size=24" not in report["guestAccessibilitySettings"]
+            ):
+                return "failed", "The Files keyboard trial did not use the required language and enlarged text."
         if "min_button_boundary_contrast" in rule:
             failure = window_accessibility_failure(report, rule["min_button_boundary_contrast"])
             if failure is not None:
