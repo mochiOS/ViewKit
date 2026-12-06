@@ -349,6 +349,7 @@ pub struct Button {
     shadow: Option<ShadowStyle>,
     alignment: ZStackAlignment,
     enabled: bool,
+    focusable: bool,
     accessibility_label: Option<String>,
     accessibility_value: Option<String>,
     accessibility_role: AccessibilityRole,
@@ -377,6 +378,7 @@ impl Button {
             shadow: None,
             alignment: ZStackAlignment::Center,
             enabled: true,
+            focusable: true,
             accessibility_label: None,
             accessibility_value: None,
             accessibility_role: AccessibilityRole::Button,
@@ -504,6 +506,14 @@ impl Button {
         self
     }
 
+    /// Controls whether this button participates in keyboard focus traversal.
+    /// Pointer activation remains enabled; a composite control can switch its
+    /// focusable child as the user navigates it.
+    pub fn keyboard_focusable(mut self, focusable: bool) -> Self {
+        self.focusable = focusable;
+        self
+    }
+
     pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
         self.accessibility_label = Some(label.into());
         self
@@ -600,6 +610,7 @@ impl Button {
             shadow: None,
             alignment: ZStackAlignment::Center,
             enabled: true,
+            focusable: true,
             accessibility_label: None,
             accessibility_value: None,
             accessibility_role: AccessibilityRole::Button,
@@ -727,8 +738,8 @@ impl Button {
         accessibility.value = self.accessibility_value.clone();
         accessibility.enabled = self.enabled;
         accessibility.identity = Some(self.interaction.identity);
-        accessibility.focusable = true;
-        accessibility.focused = self.interaction.inner.borrow().focused;
+        accessibility.focusable = self.focusable;
+        accessibility.focused = self.focusable && self.interaction.is_focused();
         accessibility.checked = self.accessibility_checked;
         accessibility.selected = self.accessibility_selected;
         accessibility.tree_item = self.tree_item;
@@ -822,7 +833,7 @@ impl Button {
             });
 
         let interaction = self.interaction.inner.borrow();
-        if interaction.focused && interaction.focus_visible && self.focus_ring_visible {
+        if self.focusable && interaction.focused && interaction.focus_visible && self.focus_ring_visible {
             let ring_width = tokens.focus_ring_width;
             let focus_color = toolbar_foreground.unwrap_or(tokens.focus_ring);
             let (focus_color, outset) = if outline {
@@ -1048,7 +1059,7 @@ impl View for Button {
                 EventResult::Ignored
             }
             ViewEvent::KeyboardFocusRequested { bounds: target } => {
-                let focused = target.is_some_and(|target| target == bounds);
+                let focused = self.focusable && target.is_some_and(|target| target == bounds);
                 let mut inner = self.interaction.inner.borrow_mut();
                 let changed = inner.focused != focused;
                 inner.focused = focused;
