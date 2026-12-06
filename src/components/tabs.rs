@@ -45,6 +45,16 @@ pub struct TabsInteractionState {
 }
 
 impl TabsInteractionState {
+    /// Requests keyboard focus for a tab already registered in this strip.
+    /// The dispatcher resolves the target in the next layout and focus scope.
+    pub fn request_item_focus(&self, value: usize, context: &mut EventContext<'_>) -> bool {
+        let Some((tab, _)) = self.items.borrow().get(&value).cloned() else {
+            return false;
+        };
+        context.request_keyboard_focus_after_layout(tab.identity());
+        true
+    }
+
     /// Current visual document order, using stable item values rather than indices.
     /// Values are reconciled when the rebuilt tab strip is painted.
     pub fn ordered_values(&self) -> Vec<usize> {
@@ -935,11 +945,17 @@ impl View for Tabs {
                 key: Key::Enter | Key::Space,
                 ..
             }
-        ) && self
-            .items
-            .get(selected_index)
-            .is_some_and(|item| self.enabled && item.enabled && item.interaction.is_focused())
+        ) && self.enabled
+            && let Some(index) = self.items.iter().position(|item| item.enabled && item.interaction.is_focused())
         {
+            if index != selected_index {
+                self.interaction_state.selection_motion.select(current_center, centers[index]);
+                self.interaction_state.selection_motion.publish_selection(
+                    &self.selection, self.items[index].value, context.theme().motion.omochi.enabled,
+                );
+                context.request_redraw_in(Self::indicator_clip_bounds(bounds));
+                return EventResult::Consumed;
+            }
             if let Some(callback) = &self.on_selected_activate {
                 (callback.borrow_mut())();
                 context.request_redraw();
