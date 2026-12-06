@@ -76,6 +76,42 @@ enum Key {
     Layout,
 }
 
+/// Accessible names from the interface language, independently of input mode.
+#[derive(Clone, Copy)]
+pub struct KeyboardLabels {
+    pub shift: &'static str,
+    pub space: &'static str,
+    pub convert: &'static str,
+    pub enter: &'static str,
+    pub backspace: &'static str,
+    pub switch_input: &'static str,
+    pub switch_layout: &'static str,
+    pub hide: &'static str,
+    pub latin_input: &'static str,
+    pub japanese_input: &'static str,
+}
+
+impl KeyboardLabels {
+    pub const ENGLISH: Self = Self {
+        shift: "Shift",
+        space: "Space",
+        convert: "Convert",
+        enter: "Enter",
+        backspace: "Backspace",
+        switch_input: "Switch input mode",
+        switch_layout: "Switch keyboard layout",
+        hide: "Hide keyboard",
+        latin_input: "Latin input",
+        japanese_input: "Japanese input",
+    };
+}
+
+#[derive(Clone, Copy)]
+pub enum KeyboardTray {
+    Docked { footer: f32 },
+    Floating { bounds: Rect },
+}
+
 pub struct KeyboardLayout {
     pub name: String,
     rows: Vec<Vec<Key>>,
@@ -306,13 +342,14 @@ impl SoftwareKeyboard {
         japanese: bool,
         context: &mut PaintContext<'_>,
     ) {
-        let panel = Rect::new(
-            bounds.origin.x,
-            bounds.origin.y,
-            bounds.size.width,
-            bounds.size.height + footer,
+        self.paint_labeled(
+            layouts,
+            bounds,
+            KeyboardTray::Docked { footer },
+            japanese,
+            KeyboardLabels::ENGLISH,
+            context,
         );
-        self.paint_panel(layouts, bounds, panel, footer > 0.0, japanese, context);
     }
 
     /// Paints a floating tray with room for caller-owned controls outside the key area.
@@ -324,18 +361,38 @@ impl SoftwareKeyboard {
         japanese: bool,
         context: &mut PaintContext<'_>,
     ) {
-        self.paint_panel(layouts, keys, panel, false, japanese, context);
+        self.paint_labeled(
+            layouts,
+            keys,
+            KeyboardTray::Floating { bounds: panel },
+            japanese,
+            KeyboardLabels::ENGLISH,
+            context,
+        );
     }
 
-    fn paint_panel(
+    /// Draws the given placement and names its controls for the selected UI language.
+    pub fn paint_labeled(
         &self,
         layouts: &[KeyboardLayout],
         bounds: Rect,
-        panel: Rect,
-        docked: bool,
+        tray: KeyboardTray,
         japanese: bool,
+        labels: KeyboardLabels,
         context: &mut PaintContext<'_>,
     ) {
+        let (panel, docked) = match tray {
+            KeyboardTray::Docked { footer } => (
+                Rect::new(
+                    bounds.origin.x,
+                    bounds.origin.y,
+                    bounds.size.width,
+                    bounds.size.height + footer,
+                ),
+                footer > 0.0,
+            ),
+            KeyboardTray::Floating { bounds } => (bounds, false),
+        };
         let Some(layout) = layouts.get(self.selected) else {
             return;
         };
@@ -372,7 +429,7 @@ impl SoftwareKeyboard {
                 Key::Return => "↵".into(),
                 Key::Erase => "⌫".into(),
                 Key::Ime => if japanese { "あ" } else { "A" }.into(),
-                Key::Dismiss => "Hide keyboard".into(),
+                Key::Dismiss => String::new(),
                 Key::Layout => layout.name.clone(),
             };
             let regular = matches!(key, Key::Text(..) | Key::Flick(..) | Key::Space);
@@ -426,7 +483,30 @@ impl SoftwareKeyboard {
                     .push(crate::draw_command::DrawCommand::PopClip);
             }
             let mut node = AccessibilityNode::new(AccessibilityRole::Button, rect);
-            node.label = Some(label);
+            node.label = Some(match key {
+                Key::Text(..) | Key::Flick(..) => label,
+                Key::Shift => labels.shift.into(),
+                Key::Space if japanese => labels.convert.into(),
+                Key::Space => labels.space.into(),
+                Key::Return => labels.enter.into(),
+                Key::Erase => labels.backspace.into(),
+                Key::Ime => {
+                    node.value = Some(
+                        if japanese {
+                            labels.japanese_input
+                        } else {
+                            labels.latin_input
+                        }
+                        .into(),
+                    );
+                    labels.switch_input.into()
+                }
+                Key::Dismiss => labels.hide.into(),
+                Key::Layout => {
+                    node.value = Some(label);
+                    labels.switch_layout.into()
+                }
+            });
             node.selected = latched;
             context.record_accessibility(node);
         }
@@ -695,6 +775,93 @@ mod tests {
                         && node.selected)
             );
             assert_eq!(keyboard.keys(&layouts, BOUNDS, &theme).len(), keys.len());
+        }
+    }
+
+    #[test]
+    fn the_default_labels_name_actions_instead_of_their_glyphs() {
+        let keyboard = SoftwareKeyboard::default();
+        let layouts =
+            parse_layouts("[US]\nq @erase @shift @space @return @ime @layout @hide\n").unwrap();
+        let (_, mut nodes) = draw(&keyboard, &layouts, &Theme::MATERIAL_LIGHT);
+        nodes.retain(|node| node.role == AccessibilityRole::Button);
+        let names: Vec<_> = nodes
+            .iter()
+            .map(|node| node.label.as_deref().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "q",
+                "Backspace",
+                "Shift",
+                "Space",
+                "Enter",
+                "Switch input mode",
+                "Switch keyboard layout",
+                "Hide keyboard"
+            ]
+        );
+        assert_eq!(nodes[5].value.as_deref(), Some("Latin input"));
+        assert_eq!(nodes[6].value.as_deref(), Some("US"));
+    }
+
+    #[test]
+    fn interface_labels_are_independent_of_latin_and_japanese_input() {
+        let labels = KeyboardLabels {
+            shift: "シフト",
+            space: "スペース",
+            convert: "変換",
+            enter: "エンター",
+            backspace: "バックスペース",
+            switch_input: "入力モードを切り替え",
+            switch_layout: "キーボード配列を切り替え",
+            hide: "キーボードを隠す",
+            latin_input: "英数字入力",
+            japanese_input: "日本語入力",
+        };
+        let keyboard = SoftwareKeyboard::default();
+        let layouts = parse_layouts("[US]\nq @space @ime @layout @hide\n").unwrap();
+        for theme in [
+            Theme::MATERIAL_LIGHT,
+            Theme::MATERIAL_DARK,
+            Theme::LIGHT,
+            Theme::DARK,
+        ] {
+            for (japanese, space, input) in [
+                (false, "スペース", "英数字入力"),
+                (true, "変換", "日本語入力"),
+            ] {
+                let mut text = TextMeasurer::new();
+                let mut display = DisplayList::new();
+                let mut nodes = Vec::new();
+                keyboard.paint_labeled(
+                    &layouts,
+                    BOUNDS,
+                    KeyboardTray::Docked { footer: 20.0 },
+                    japanese,
+                    labels,
+                    &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                        .with_accessibility_nodes(&mut nodes),
+                );
+                nodes.retain(|node| node.role == AccessibilityRole::Button);
+                let names: Vec<_> = nodes
+                    .iter()
+                    .map(|node| node.label.as_deref().unwrap())
+                    .collect();
+                assert_eq!(
+                    names,
+                    [
+                        "q",
+                        space,
+                        "入力モードを切り替え",
+                        "キーボード配列を切り替え",
+                        "キーボードを隠す"
+                    ]
+                );
+                assert_eq!(nodes[2].value.as_deref(), Some(input));
+                assert_eq!(nodes[3].value.as_deref(), Some("US"));
+            }
         }
     }
 
