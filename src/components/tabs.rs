@@ -55,6 +55,14 @@ impl TabsInteractionState {
         true
     }
 
+    /// Visual index of the focused document tab or its close button.
+    pub fn focused_document_index(&self) -> Option<usize> {
+        let items = self.items.borrow();
+        self.document_order.borrow().iter().position(|value| {
+            items.get(value).is_some_and(|(tab, close)| tab.is_focused() || close.is_focused())
+        })
+    }
+
     /// Current visual document order, using stable item values rather than indices.
     /// Values are reconciled when the rebuilt tab strip is painted.
     pub fn ordered_values(&self) -> Vec<usize> {
