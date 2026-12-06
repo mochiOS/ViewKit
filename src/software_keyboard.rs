@@ -275,6 +275,26 @@ impl SoftwareKeyboard {
         self.paint_with_footer(layouts, bounds, 0.0, japanese, context);
     }
 
+    /// Shows the current arrangement as a single read-only preview.
+    ///
+    /// Use `paint` for an interactive keyboard that dispatches key actions.
+    pub fn paint_preview(
+        &self,
+        layouts: &[KeyboardLayout],
+        bounds: Rect,
+        japanese: bool,
+        label: &str,
+        context: &mut PaintContext<'_>,
+    ) {
+        if layouts.get(self.selected).is_none() {
+            return;
+        }
+        context.without_accessibility(|context| self.paint(layouts, bounds, japanese, context));
+        let mut node = AccessibilityNode::new(AccessibilityRole::Image, bounds);
+        node.label = Some(label.to_owned());
+        context.record_accessibility(node);
+    }
+
     /// Paints a docked keyboard tray through the navigation area. Keys occupy
     /// only `bounds`, so pointer contacts that start in the footer remain free.
     pub fn paint_with_footer(
