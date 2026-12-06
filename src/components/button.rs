@@ -16,7 +16,7 @@ use crate::platform::{Key, PointerButton};
 use crate::theme::{
     Color, ControlAppearance, ControlVisualState, CornerRadius, ShadowStyle, Theme,
 };
-use crate::typography::{TextAlignment, TextRole};
+use crate::typography::{TextAlignment, TextRole, TextStyle, Typography};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
 use super::button_feedback::ButtonFeedback;
@@ -670,6 +670,15 @@ impl Button {
         }
     }
 
+    fn label_style(&self, theme: &Theme, typography: &Typography) -> TextStyle {
+        let mut style = typography.style(self.size.text_role());
+        if matches!(self.size, ButtonSize::Medium | ButtonSize::Touch) {
+            style.size = theme.controls.font_size;
+            style.line_height = theme.controls.line_height;
+        }
+        style
+    }
+
     fn label_text_alignment(&self) -> TextAlignment {
         match self.alignment {
             ZStackAlignment::TopLeading
@@ -722,11 +731,7 @@ impl Button {
         }
 
         let label_role = self.size.text_role();
-        let mut label_style = context.typography.style(label_role);
-        if matches!(self.size, ButtonSize::Medium | ButtonSize::Touch) {
-            label_style.size = context.theme.controls.font_size;
-            label_style.line_height = context.theme.controls.line_height;
-        }
+        let label_style = self.label_style(context.theme, context.typography);
 
         self.interaction.set_enabled(self.enabled);
 
@@ -1219,6 +1224,7 @@ impl View for Button {
         let horizontal_padding = self.horizontal_padding(context.theme);
         let intrinsic_height = self.size.height(context.theme);
         let label_role = self.size.text_role();
+        let label_style = self.label_style(context.theme, context.typography);
 
         let width_is_fixed = constraints.minimum.width.is_finite()
             && constraints.maximum.width.is_finite()
@@ -1274,13 +1280,9 @@ impl View for Button {
                 f32::INFINITY
             };
 
-            let text = Text::styled(label.as_ref(), label_role);
-            let text = if matches!(self.size, ButtonSize::Medium | ButtonSize::Touch) {
-                text.font_size(context.theme.controls.font_size)
-                    .line_height(context.theme.controls.line_height)
-            } else {
-                text
-            };
+            let text = Text::styled(label.as_ref(), label_role)
+                .font_size(label_style.size)
+                .line_height(label_style.line_height);
             let measured = text.measure(
                 Constraints::loose(Size::new(maximum_text_width, f32::INFINITY)),
                 context,
@@ -1305,7 +1307,15 @@ impl View for Button {
         let height = if height_is_fixed {
             constraints.minimum.height
         } else {
-            intrinsic_height
+            let scale = context.text_measurer.font_scale();
+            let added_scale = if self.label.as_ref().is_some_and(|label| !label.is_empty()) {
+                (scale - 1.0).max(0.0)
+            } else {
+                0.0
+            };
+            let font_size = super::text::resolved_font_size(label_style.size);
+            let line_height = super::text::resolved_line_height(font_size, label_style.line_height);
+            intrinsic_height + line_height * added_scale
         };
 
         constraints.constrain(Size::new(width, height))
@@ -1902,6 +1912,45 @@ mod compatibility_tests {
             }
         }
     }
+    #[test]
+    fn labelled_buttons_keep_the_complete_line_at_large_text_sizes() {
+        for (theme, label) in [(Theme::MATERIAL_LIGHT, "Apply"), (Theme::MATERIAL_DARK, "変更を適用")] {
+            for size in [ButtonSize::Small, ButtonSize::Medium, ButtonSize::Large, ButtonSize::Touch] {
+                for has_symbol in [false, true] {
+                    let mut button = Button::new(label).size(size);
+                    if has_symbol {
+                        button = button.leading_symbol(SymbolName::Pencil);
+                    }
+                    let mut text = crate::typography::TextMeasurer::new();
+                    let available = Constraints::loose(Size::new(420.0, 160.0));
+                    let mut measure = MeasureContext {
+                        theme: &theme, typography: &theme.typography, text_measurer: &mut text,
+                    };
+                    let normal = button.measure(available, &mut measure);
+                    assert_eq!(normal.height, size.height(&theme));
+                    measure.text_measurer.set_font_scale(2.0);
+                    let enlarged = button.measure(available, &mut measure);
+                    assert!(enlarged.height > normal.height, "scaled action kept its original height");
+
+                    let bounds = Rect::new(0.0, 0.0, enlarged.width + 2.0, enlarged.height);
+                    let mut display = crate::draw_command::DisplayList::new();
+                    let mut nodes = Vec::new();
+                    button.paint(
+                        bounds,
+                        &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                            .with_accessibility_nodes(&mut nodes),
+                    );
+                    let command = display.commands().iter().find_map(|draw| match draw {
+                        DrawCommand::DrawText { command } if command.text == label => Some(command),
+                        _ => None,
+                    }).expect("the label must remain visible in full");
+                    assert!(command.bounds.size.height >= command.line_height);
+                    assert_eq!(nodes.iter().find(|node| node.label.as_deref() == Some(label)).unwrap().bounds, bounds);
+                }
+            }
+        }
+    }
+
     #[test]
     fn symbol_measurement_includes_padding_and_constrained_labels_stay_on_one_line() {
         let theme = Theme::LIGHT;

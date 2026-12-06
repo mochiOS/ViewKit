@@ -485,3 +485,12 @@ id = "standard-text-field-text-resize"
 title = "Standard text fields grow to fit enlarged input lines and retain aligned field labels"
 reference = "https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html"
 cargo_tests = ["components::text_field::tests::scaled_standard_fields_measure_the_full_input_line_and_keep_the_label_aligned"]
+
+[[rule]]
+id = "labelled-action-text-resize"
+title = "Buttons and docked toolbar actions fit enlarged labels inside their operable bounds"
+reference = "https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html"
+cargo_tests = [
+    "components::button::compatibility_tests::labelled_buttons_keep_the_complete_line_at_large_text_sizes",
+    "components::action_toolbar::tests::docked_actions_keep_enlarged_labels_and_their_hit_regions_inside",
+]

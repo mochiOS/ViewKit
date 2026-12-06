@@ -105,6 +105,26 @@ impl<Id: Clone + Eq> ActionToolbar<Id> {
             (theme.spacing.extra_large, theme.spacing.extra_small)
         }
     }
+    fn intrinsic_content(&self, context: &mut MeasureContext<'_>) -> (Size, Vec<f32>, f32) {
+        let loose = Constraints::loose(Size::new(f32::INFINITY, f32::INFINITY));
+        let title = self.title.as_ref().map_or(Size::new(0.0, 0.0), |title| {
+            Text::label(title).measure(loose, context)
+        });
+        let mut control_height = context.theme.controls.height;
+        let enlarge_controls = context.text_measurer.font_scale() > 1.0;
+        if enlarge_controls {
+            control_height = control_height.max(title.height);
+        }
+        let widths = self.items.iter().map(|(_, button, _)| {
+            let size = button.measure(loose, context);
+            if enlarge_controls {
+                control_height = control_height.max(size.height);
+            }
+            size.width
+        }).collect();
+        (title, widths, control_height)
+    }
+
     fn geometry(&self, bounds: Rect, context: &mut MeasureContext<'_>) -> Geometry {
         let width = bounds.size.width.max(0.0);
         let height = bounds.size.height.max(0.0);
@@ -112,27 +132,11 @@ impl<Id: Clone + Eq> ActionToolbar<Id> {
         let inset = padding.min(width / 2.0);
         let available = (width - inset * 2.0).max(0.0);
         let group_gap = context.theme.spacing.medium;
-        let control = context.theme.controls.height.min(height);
+        let (title_size, mut widths, measured_control_height) = self.intrinsic_content(context);
+        let control = measured_control_height.min(height);
+        let more_width = context.theme.controls.height.min(height).min(available);
         let x = bounds.origin.x + inset;
         let y = bounds.origin.y + (height - control) / 2.0;
-        let mut widths: Vec<_> = self
-            .items
-            .iter()
-            .map(|(_, button, _)| {
-                button
-                    .measure(
-                        Constraints::loose(Size::new(f32::INFINITY, control)),
-                        context,
-                    )
-                    .width
-            })
-            .collect();
-        let title_size = self.title.as_ref().map_or(Size::new(0.0, 0.0), |title| {
-            Text::label(title).measure(
-                Constraints::loose(Size::new(f32::INFINITY, control)),
-                context,
-            )
-        });
         let mut title_width = title_size.width;
         let protected = self.items.iter().position(|(_, _, trailing)| !trailing);
         let mut visible = vec![true; self.items.len()];
@@ -153,7 +157,7 @@ impl<Id: Clone + Eq> ActionToolbar<Id> {
                 }
             }
             if visible.iter().any(|visible| !visible) {
-                right += control.min(available);
+                right += more_width;
                 right_count += 1;
             }
             left + right
@@ -183,7 +187,6 @@ impl<Id: Clone + Eq> ActionToolbar<Id> {
             .max(0.0);
         }
         let has_overflow = visible.iter().any(|visible| !visible);
-        let more_width = control.min(available);
         let mut right_width = if has_overflow { more_width } else { 0.0 };
         let mut right_count = usize::from(has_overflow);
         for (index, (_, _, trailing)) in self.items.iter().enumerate() {
@@ -254,24 +257,10 @@ impl<Id: Clone + Eq> View for ActionToolbar<Id> {
     }
 
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
-        let mut leading = self.title.as_ref().map_or(Vec::new(), |title| {
-            vec![
-                Text::label(title)
-                    .measure(
-                        Constraints::loose(Size::new(f32::INFINITY, f32::INFINITY)),
-                        context,
-                    )
-                    .width,
-            ]
-        });
+        let (title, widths, control_height) = self.intrinsic_content(context);
+        let mut leading = self.title.as_ref().map_or_else(Vec::new, |_| vec![title.width]);
         let mut trailing = Vec::new();
-        for (_, button, right) in &self.items {
-            let width = button
-                .measure(
-                    Constraints::loose(Size::new(f32::INFINITY, f32::INFINITY)),
-                    context,
-                )
-                .width;
+        for ((_, _, right), width) in self.items.iter().zip(widths) {
             if *right {
                 trailing.push(width);
             } else {
@@ -292,11 +281,7 @@ impl<Id: Clone + Eq> View for ActionToolbar<Id> {
             };
         constraints.constrain(Size::new(
             width,
-            context
-                .theme
-                .layout
-                .top_bar_height
-                .max(context.theme.controls.height),
+            context.theme.layout.top_bar_height.max(control_height),
         ))
     }
 
@@ -431,6 +416,55 @@ mod tests {
     use crate::theme::Theme;
     use crate::typography::TextMeasurer;
     use std::cell::Cell;
+
+    #[test]
+    fn docked_actions_keep_enlarged_labels_and_their_hit_regions_inside() {
+        use crate::draw_command::{DisplayList, DrawCommand};
+        let theme = Theme::MATERIAL_LIGHT;
+        let hits = Rc::new(Cell::new(0));
+        let clicked = hits.clone();
+        let toolbar = ActionToolbar::new(ActionToolbarState::new())
+            .title("設定")
+            .leading(1, Button::new("変更を適用").size(super::super::ButtonSize::Medium).on_click(move || {
+                clicked.set(clicked.get() + 1);
+            }))
+            .docked();
+        let mut text = TextMeasurer::new();
+        let mut measure = MeasureContext {
+            theme: &theme, typography: &theme.typography, text_measurer: &mut text,
+        };
+        let available = Constraints::loose(Size::new(700.0, 250.0));
+        let ordinary = toolbar.measure(available, &mut measure);
+        measure.text_measurer.set_font_scale(2.0);
+        let enlarged = toolbar.measure(available, &mut measure);
+        assert!(enlarged.height >= ordinary.height);
+
+        let bounds = Rect::new(0.0, 0.0, 700.0, enlarged.height);
+        let mut display = DisplayList::new();
+        let mut nodes = Vec::new();
+        toolbar.paint(bounds, &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+            .with_accessibility_nodes(&mut nodes));
+        for label in ["設定", "変更を適用"] {
+            let command = display.commands().iter().find_map(|draw| match draw {
+                DrawCommand::DrawText { command } if command.text == label => Some(command),
+                _ => None,
+            }).expect("the toolbar must paint the full label");
+            assert!(
+                command.bounds.size.height >= command.line_height,
+                "scaled toolbar clipped a label"
+            );
+            assert!(command.bounds.origin.y >= bounds.origin.y);
+            assert!(command.bounds.origin.y + command.bounds.size.height <= bounds.size.height);
+        }
+        let target = nodes.iter().find(|node| node.label.as_deref() == Some("変更を適用")).unwrap().bounds;
+        assert!(target.origin.y >= bounds.origin.y);
+        assert!(target.origin.y + target.size.height <= bounds.size.height);
+        let position = Point::new(target.origin.x + target.size.width / 2.0, target.origin.y + 2.0);
+        let mut event_context = EventContext::new(&theme, &theme.typography, &mut text);
+        toolbar.handle_event(bounds, &ViewEvent::PointerPressed { position, button: PointerButton::Primary }, &mut event_context);
+        toolbar.handle_event(bounds, &ViewEvent::PointerReleased { position, button: PointerButton::Primary }, &mut event_context);
+        assert_eq!(hits.get(), 1);
+    }
 
     #[test]
     fn overflow_input_and_menu_anchor_use_the_painted_accessibility_font_scale() {
