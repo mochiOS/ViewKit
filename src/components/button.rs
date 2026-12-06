@@ -311,6 +311,12 @@ impl ButtonInteractionState {
         changed
     }
 
+    pub(super) fn animate_radius(
+        &self, target: f32, motion: crate::theme::Motion, now: std::time::Instant,
+    ) -> (f32, Option<std::time::Instant>) {
+        self.feedback.animate_radius(target, motion, now)
+    }
+
     pub(super) fn visual_state(&self) -> ControlVisualState {
         let inner = self.inner.borrow();
 
@@ -690,6 +696,16 @@ impl Button {
         context: &mut PaintContext<'_>,
         horizontal_padding: f32,
     ) {
+        self.paint_with_target(bounds, bounds, context, horizontal_padding);
+    }
+
+    pub(super) fn paint_with_target(
+        &self,
+        bounds: Rect,
+        target: Rect,
+        context: &mut PaintContext<'_>,
+        horizontal_padding: f32,
+    ) {
         if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
             return;
         }
@@ -703,7 +719,7 @@ impl Button {
 
         self.interaction.set_enabled(self.enabled);
 
-        let mut accessibility = AccessibilityNode::new(self.accessibility_role, bounds);
+        let mut accessibility = AccessibilityNode::new(self.accessibility_role, target);
         accessibility.label = self
             .accessibility_label
             .clone()

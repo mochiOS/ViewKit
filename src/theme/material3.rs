@@ -137,6 +137,39 @@ pub(super) fn floating_toolbar(
     }
 }
 
+pub(super) fn chip(theme: &Theme) -> super::design::ChipTokens {
+    let roles = roles(theme.is_dark());
+    // AndroidX ChipsTokens 37.2.1 and the Material elevated chip levels.
+    // The 32-unit face has a separate 48-unit accessible activation target.
+    super::design::ChipTokens {
+        height: 32.0,
+        target: 48.0,
+        label_inset: 16.0,
+        icon_inset: 8.0,
+        vertical_padding: 6.0,
+        icon_gap: 8.0,
+        icon_size: 18.0,
+        label: roles.on_surface_variant,
+        container: roles.container_low,
+        selected_label: roles.on_secondary_container,
+        selected_container: roles.secondary_container,
+        outline: roles.outline_variant,
+        disabled: roles.on_surface,
+        focus: roles.secondary,
+        rest_radius: CornerRadius::Medium,
+        selected_radius: CornerRadius::Full,
+        pressed_radius: CornerRadius::Small,
+        elevation: ShadowStyle::Custom(ShadowSet::double(
+            Shadow::new(Color::BLACK.with_alpha(38), 0.0, 1.0, 3.0, 1.0),
+            Shadow::new(Color::BLACK.with_alpha(77), 0.0, 1.0, 2.0, 0.0),
+        )),
+        hover_elevation: ShadowStyle::Custom(ShadowSet::double(
+            Shadow::new(Color::BLACK.with_alpha(38), 0.0, 2.0, 6.0, 2.0),
+            Shadow::new(Color::BLACK.with_alpha(77), 0.0, 1.0, 2.0, 0.0),
+        )),
+    }
+}
+
 pub(super) fn split_button(
     theme: &Theme,
     size: SplitButtonSize,

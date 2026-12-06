@@ -1,5 +1,59 @@
-use super::{Color, CornerRadius, ShadowStyle, Theme};
+use super::{Color, ControlAppearance, ControlVisualState, CornerRadius, ShadowStyle, Theme};
 use crate::components::{FloatingToolbarStyle, NavigationPresentation};
+
+pub(crate) struct ChipTokens {
+    pub height: f32,
+    pub target: f32,
+    pub label_inset: f32,
+    pub icon_inset: f32,
+    pub vertical_padding: f32,
+    pub icon_gap: f32,
+    pub icon_size: f32,
+    pub label: Color,
+    pub container: Color,
+    pub selected_label: Color,
+    pub selected_container: Color,
+    pub outline: Color,
+    pub disabled: Color,
+    pub focus: Color,
+    pub rest_radius: CornerRadius,
+    pub selected_radius: CornerRadius,
+    pub pressed_radius: CornerRadius,
+    pub elevation: ShadowStyle,
+    pub hover_elevation: ShadowStyle,
+}
+
+impl ChipTokens {
+    pub(crate) fn appearance(
+        &self,
+        state: ControlVisualState,
+        selected: bool,
+        elevated: bool,
+    ) -> ControlAppearance {
+        if state == ControlVisualState::Disabled {
+            return ControlAppearance {
+                background: if selected || elevated { self.disabled.with_alpha(31) } else { Color::TRANSPARENT },
+                border: if selected || elevated { Color::TRANSPARENT } else { self.disabled.with_alpha(26) },
+                foreground: self.disabled.with_alpha(97),
+            };
+        }
+        let (face, label) = match (selected, elevated) {
+            (true, _) => (self.selected_container, self.selected_label),
+            (false, true) => (self.container, self.label),
+            (false, false) => (Color::TRANSPARENT, self.label),
+        };
+        let opacity = match state {
+            ControlVisualState::Hovered => 20,
+            ControlVisualState::Pressed | ControlVisualState::Focused => 26,
+            _ => 0,
+        };
+        ControlAppearance {
+            background: label.with_alpha(opacity).over(face),
+            border: if selected || elevated { Color::TRANSPARENT } else { self.outline },
+            foreground: label,
+        }
+    }
+}
 
 pub(crate) struct FloatingToolbarTokens {
     pub thickness: f32,
@@ -64,6 +118,32 @@ pub enum DesignSystem {
 }
 
 impl DesignSystem {
+    pub(crate) fn chip(self, theme: &Theme) -> ChipTokens {
+        match self {
+            Self::Material3Expressive => super::material3::chip(theme),
+            Self::Omochi => ChipTokens {
+                height: theme.controls.height,
+                target: theme.controls.touch_height,
+                label_inset: theme.spacing.medium,
+                icon_inset: theme.spacing.small,
+                vertical_padding: theme.spacing.extra_small,
+                icon_gap: theme.spacing.small,
+                icon_size: theme.layout.compact_icon_size,
+                label: theme.colors.text_primary,
+                container: theme.colors.elevated_surface,
+                selected_label: theme.list.selected_foreground,
+                selected_container: theme.list.selected_background,
+                outline: theme.colors.border,
+                disabled: theme.colors.text_primary,
+                focus: theme.colors.accent,
+                rest_radius: theme.button.radius,
+                selected_radius: theme.button.radius,
+                pressed_radius: theme.button.radius,
+                elevation: ShadowStyle::Card,
+                hover_elevation: ShadowStyle::Card,
+            },
+        }
+    }
     pub(crate) fn modal_navigation_drawer(self, theme: &Theme) -> ModalDrawerTokens {
         let navigation = self.navigation(theme, NavigationPresentation::Drawer);
         match self {

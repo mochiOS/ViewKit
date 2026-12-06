@@ -413,3 +413,12 @@ id = "assistive-technology"
 title = "The shipped UI exposes usable selection, focus, text, and control semantics to assistive technology"
 reference = "https://m3.material.io/foundations/accessible-design/overview"
 missing = "Guest assistive-technology and large-text scenarios have not been recorded."
+
+[[rule]]
+id = "material-chips"
+title = "Compact chips retain a separate activation target and expose selection or a named removal action"
+reference = "https://developer.android.com/develop/ui/compose/components/chip"
+cargo_tests = [
+    "components::chip::tests::material_filter_has_separate_visual_and_accessible_bounds",
+    "components::chip::tests::input_chip_has_a_single_named_remove_action_and_respects_disabled_state",
+]
