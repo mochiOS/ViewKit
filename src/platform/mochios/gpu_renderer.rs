@@ -854,6 +854,7 @@ impl GpuSceneRenderer {
             height: 1,
         });
         let clear = transparent(color);
+        let has_opaque_strip = outer_opaque != inner_opaque;
         for i in 0..point_count {
             let n = (i + 1) % point_count;
             self.push_triangle_colors(
@@ -868,7 +869,7 @@ impl GpuSceneRenderer {
                 [clear, color, clear],
                 viewport,
             );
-            if outer_opaque != inner_opaque {
+            if has_opaque_strip {
                 self.push_triangle(
                     [outer_opaque[i], outer_opaque[n], inner_opaque[n]],
                     [uv; 3],
@@ -1256,11 +1257,12 @@ impl GpuSceneRenderer {
         colors: [Color; 3],
         viewport: Viewport,
     ) {
-        let triangle: [_; 3] = core::array::from_fn(|index| ClipVertex {
-            position: positions[index],
-            uv: uv[index],
-            color: premultiplied_color(colors[index]),
-        });
+        // Closely sampled contours can repeat a point at square corners
+        // and at capsule joins. These triangles cover no pixels.
+        let [a, b, c] = positions;
+        if a == b || b == c || a == c || colors.iter().all(|color| color.alpha == 0) {
+            return;
+        }
         let Some(clip) = self.clips.last() else {
             return;
         };
@@ -1275,6 +1277,11 @@ impl GpuSceneRenderer {
         {
             return;
         }
+        let triangle: [_; 3] = core::array::from_fn(|index| ClipVertex {
+            position: positions[index],
+            uv: uv[index],
+            color: premultiplied_color(colors[index]),
+        });
         let fringe = 0.5 / valid_scale_factor(viewport.scale_factor);
         let fully_inside =
             |shape: &ClipShape, vertex: &ClipVertex| shape.fully_contains(vertex.position, fringe);

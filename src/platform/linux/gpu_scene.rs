@@ -171,6 +171,40 @@ mod tests {
         );
     }
     #[test]
+    fn square_corners_do_not_spend_the_gpu_budget_on_coincident_vertices() {
+        let bounds = Rect::new(18.0, 10.0, 120.0, 36.0);
+        let mut commands = DisplayList::new();
+        commands.push(DrawCommand::FillRoundedCornersRect {
+            rect: bounds,
+            radii: [0.0; 4],
+            color: Color::WHITE,
+        });
+        commands.push(DrawCommand::StrokeInsideRoundedCornersRect {
+            rect: bounds,
+            radii: [0.0; 4],
+            color: Color::BLACK,
+            width: 1.0,
+        });
+        let viewport = Viewport::new(Size::new(160.0, 60.0), 160, 60, 1.0);
+        let mut bytes = Vec::new();
+        GpuSceneRenderer::new()
+            .render(
+                viewport,
+                viewport.logical_bounds(),
+                &commands,
+                &mut crate::font::create_font_system(),
+                &mut SwashCache::new(),
+                &mut HashMap::new(),
+                false,
+                &mut bytes,
+            )
+            .unwrap();
+        // Four edges for each shape. The fill has three triangles per edge
+        // and the one-pixel outline has four antialiasing triangles per edge.
+        assert_eq!(decode_scene(&bytes).unwrap().vertex_count(), 84);
+    }
+
+    #[test]
     fn hidpi_keeps_shapes_images_and_vectors_in_the_same_logical_space() {
         let image = ImageData::from_rgba8(2, 2, vec![255; 16]).unwrap();
         let svg = SvgData::decode(br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="white"/></svg>"#).unwrap();
