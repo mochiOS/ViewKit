@@ -19,6 +19,9 @@ pub(crate) struct AppearanceSettings {
     reduced_motion: bool,
     prominent_window_controls: bool,
     show_button_boundaries: bool,
+    // The desktop shell consumes this setting in its appearance hook, so a
+    // change must invalidate this snapshot even when the theme is identical.
+    show_focus_feedback: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -35,6 +38,7 @@ impl Default for AppearanceSettings {
             reduced_motion: false,
             prominent_window_controls: false,
             show_button_boundaries: false,
+            show_focus_feedback: false,
         }
     }
 }
@@ -90,6 +94,7 @@ impl AppearanceSettings {
                 "show_button_boundaries" => {
                     settings.show_button_boundaries = value.trim() == "true";
                 }
+                "show_focus_feedback" => settings.show_focus_feedback = value.trim() == "true",
                 _ => {}
             }
         }
@@ -152,6 +157,19 @@ fn button_boundaries_follow_the_system_setting_in_custom_themes() {
     assert!(!enabled.theme().prominent_window_controls);
     assert!(!AppearanceSettings::default().theme().show_button_boundaries);
     assert!(!AppearanceSettings::parse("show_button_boundaries=off\n").theme().show_button_boundaries);
+}
+
+#[cfg(test)]
+#[test]
+fn keyboard_focus_feedback_refreshes_the_application_without_a_theme_change() {
+    let disabled = AppearanceSettings::parse("appearance=1\nshow_focus_feedback=false\n");
+    let enabled = AppearanceSettings::parse("appearance=1\nshow_focus_feedback=true\n");
+    let invalid = AppearanceSettings::parse("appearance=1\nshow_focus_feedback=invalid\n");
+    // The runtime only calls the application's appearance hook when this
+    // snapshot changes. A visual theme change must not be required.
+    assert_ne!(disabled, enabled, "the shell must reload the saved focus setting");
+    assert_eq!(disabled, invalid);
+    assert_eq!(disabled.theme().colors.text_primary, enabled.theme().colors.text_primary);
 }
 
 /// Notifies running ViewKit applications that the persisted appearance changed.

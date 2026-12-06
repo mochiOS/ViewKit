@@ -335,7 +335,10 @@ cargo_tests = ["components::navigation_split_view::tests::resizable_separator_su
 id = "native-range-focus"
 title = "Native focus preserves a slider or splitter’s current value and range while keeping editor values private"
 reference = "https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/"
-cargo_tests = ["accessibility::native_focus_tests::native_focus_reports_numeric_controls_without_exporting_editable_values"]
+cargo_tests = [
+    "accessibility::native_focus_tests::native_focus_reports_numeric_controls_without_exporting_editable_values",
+    "appearance::keyboard_focus_feedback_refreshes_the_application_without_a_theme_change",
+]
 
 [[rule]]
 id = "horizontal-tab-keyboard-focus"
