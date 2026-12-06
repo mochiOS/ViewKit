@@ -12,6 +12,7 @@ pub(super) struct MochiOsWindow {
     text_input: Cell<bool>,
     publishes_accessibility: bool,
     accessibility_focus: RefCell<Option<accessibility::Packet>>,
+    accessibility_version: Cell<accessibility::Version>,
     pub(super) input_serial: Cell<u64>,
     pub(super) press_serial: Cell<u64>,
     pub(super) decoration_layout: Cell<crate::decoration::DecorationLayout>,
@@ -35,6 +36,7 @@ impl MochiOsWindow {
             text_input: Cell::new(false),
             publishes_accessibility,
             accessibility_focus: RefCell::new(None),
+            accessibility_version: Cell::new(accessibility::Version::V2),
             input_serial: Cell::new(0),
             press_serial: Cell::new(0),
             decoration_layout: Cell::new(crate::decoration::DecorationLayout::default()),
@@ -118,6 +120,14 @@ impl MochiOsWindow {
         status_from_raw(reply.as_ptr(), len)?;
         *self.input_regions.borrow_mut() = regions;
         Ok(())
+    }
+
+    fn publish_focus(&self, packet: &accessibility::Packet) -> Result<(), MochiOsBackendError> {
+        let bytes = packet.as_bytes();
+        let mut reply = [0; 16];
+        ipc_call_raw(
+            self.compositor, bytes.as_ptr(), bytes.len(), reply.as_mut_ptr(), reply.len(),
+        ).and_then(|length| status_from_raw(reply.as_ptr(), length))
     }
 }
 
@@ -248,25 +258,35 @@ impl PlatformWindow for MochiOsWindow {
         if focus.is_none() && self.accessibility_focus.borrow().is_none() {
             return;
         }
-        let Some(request) = accessibility::Packet::publish(self.surface, focus) else {
+        let requested_v2 = self.accessibility_version.get() == accessibility::Version::V2
+            && focus.is_some_and(|focus| focus.version() == accessibility::Version::V2);
+        let version = if requested_v2 {
+            accessibility::Version::V2
+        } else {
+            accessibility::Version::V1
+        };
+        let Some(mut packet) = accessibility::Packet::publish_for(version, self.surface, focus) else {
             return;
         };
-        if self.accessibility_focus.borrow().as_ref() == Some(&request) {
+        if self.accessibility_focus.borrow().as_ref() == Some(&packet) {
             return;
         }
-        let bytes = request.as_bytes();
-        let mut reply = [0; 16];
-        if ipc_call_raw(
-            self.compositor,
-            bytes.as_ptr(),
-            bytes.len(),
-            reply.as_mut_ptr(),
-            reply.len(),
-        )
-        .and_then(|length| status_from_raw(reply.as_ptr(), length))
-        .is_ok()
+        let mut result = self.publish_focus(&packet);
+        if requested_v2
+            && matches!(result, Err(MochiOsBackendError::Syscall(status)) if status == syscall::EINVAL.wrapping_neg())
         {
-            *self.accessibility_focus.borrow_mut() = Some(request);
+            self.accessibility_version.set(accessibility::Version::V1);
+            let Some(legacy) = accessibility::Packet::publish_for(
+                accessibility::Version::V1, self.surface, focus,
+            ) else { return };
+            if self.accessibility_focus.borrow().as_ref() == Some(&legacy) {
+                return;
+            }
+            packet = legacy;
+            result = self.publish_focus(&packet);
+        }
+        if result.is_ok() {
+            *self.accessibility_focus.borrow_mut() = Some(packet);
         }
     }
 

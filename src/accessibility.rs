@@ -141,6 +141,7 @@ pub(crate) fn native_focus<'a>(
         AccessibilityRole::TextField => wire::Role::TextField,
         AccessibilityRole::SpinButton => wire::Role::SpinButton,
         AccessibilityRole::TreeItem => wire::Role::TreeItem,
+        AccessibilityRole::Separator => wire::Role::Separator,
         _ => wire::Role::Control,
     };
     let mut flags = wire::ENABLED
@@ -153,7 +154,7 @@ pub(crate) fn native_focus<'a>(
         flags |= wire::EXPANDABLE | u8::from(expanded) * wire::EXPANDED;
     }
 
-    // Only the control's label is public. An editor's value can contain text
+    // Editable values stay local. An editor's value can contain text
     // that belongs to the user, including values that are not visibly masked.
     let mut used = 0;
     let mut encoded = [0; 4];
@@ -167,7 +168,13 @@ pub(crate) fn native_focus<'a>(
         used += scalar.len();
     }
     let label = core::str::from_utf8(&label_bytes[..used]).ok()?.trim();
-    Some(wire::Focus { role, flags, label })
+    let range = match (role, node.numeric_minimum, node.numeric_maximum, node.numeric_value) {
+        (wire::Role::Slider | wire::Role::Separator, Some(min), Some(max), Some(value)) => {
+            wire::NumericRange::new(min, max, value)
+        }
+        _ => None,
+    };
+    Some(wire::Focus { role, flags, label, range })
 }
 
 #[cfg(test)]
@@ -190,12 +197,16 @@ mod native_focus_tests {
         dialog.focus_scope = true;
         let mut field = node(AccessibilityRole::TextField, "ファイル名\n検索");
         field.value = Some("private notes".into());
+        field.numeric_value = Some(123.0);
+        field.numeric_minimum = Some(0.0);
+        field.numeric_maximum = Some(200.0);
         field.invalid = true;
         let mut label = [0; wire::LABEL_LIMIT];
         let focus = native_focus(&[background.clone(), dialog.clone(), field], &mut label).unwrap();
         assert_eq!(focus.role, wire::Role::TextField);
         assert_eq!(focus.label, "ファイル名 検索");
         assert_eq!(focus.flags, wire::ENABLED | wire::INVALID);
+        assert_eq!(focus.range, None);
         let encoded = wire::Packet::publish(1, Some(focus)).unwrap();
         assert!(
             !encoded
@@ -204,6 +215,23 @@ mod native_focus_tests {
                 .any(|part| part == b"private notes")
         );
         assert!(native_focus(&[background, dialog], &mut label).is_none());
+    }
+
+    #[test]
+    fn native_focus_reports_numeric_controls_without_exporting_editable_values() {
+        for (role, expected) in [(AccessibilityRole::Slider, wire::Role::Slider),
+                                 (AccessibilityRole::Separator, wire::Role::Separator)] {
+            let mut control = node(role, "サイドバー");
+            control.numeric_minimum = Some(160.0);
+            control.numeric_maximum = Some(380.0);
+            control.numeric_value = Some(240.5);
+            let mut label = [0; wire::LABEL_LIMIT];
+            let focus = native_focus(&[control.clone()], &mut label).unwrap();
+            assert_eq!(focus.role, expected);
+            assert_eq!(focus.range, wire::NumericRange::new(160.0, 380.0, 240.5));
+            control.numeric_value = Some(f32::NAN);
+            assert_eq!(native_focus(&[control], &mut label).unwrap().range, None);
+        }
     }
 
     #[test]

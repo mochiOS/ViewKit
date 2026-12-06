@@ -332,6 +332,12 @@ reference = "https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/"
 cargo_tests = ["components::navigation_split_view::tests::resizable_separator_supports_keyboard_pointer_and_cancelled_touch_in_both_placements"]
 
 [[rule]]
+id = "native-range-focus"
+title = "Native focus preserves a slider or splitter’s current value and range while keeping editor values private"
+reference = "https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/"
+cargo_tests = ["accessibility::native_focus_tests::native_focus_reports_numeric_controls_without_exporting_editable_values"]
+
+[[rule]]
 id = "horizontal-tab-keyboard-focus"
 title = "Visible keyboard focus follows the actual tab and horizontal navigation leaves vertical keys to the page"
 reference = "https://www.w3.org/WAI/ARIA/apg/patterns/tabs/"
