@@ -290,6 +290,40 @@ impl RedrawRequest {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct TouchScrollAxes {
+    pub(crate) horizontal: bool,
+    pub(crate) vertical: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TouchDragAxis {
+    Horizontal,
+    Vertical,
+}
+
+impl TouchScrollAxes {
+    pub(crate) fn includes(self, axis: TouchDragAxis) -> bool {
+        match axis {
+            TouchDragAxis::Horizontal => self.horizontal,
+            TouchDragAxis::Vertical => self.vertical,
+        }
+    }
+}
+
+pub(crate) fn touch_drag_axis(origin: Point, position: Point) -> Option<TouchDragAxis> {
+    const SLOP: f32 = 12.0;
+    let dx = (position.x - origin.x).abs();
+    let dy = (position.y - origin.y).abs();
+    if dx.max(dy) < SLOP {
+        None
+    } else if dx > dy {
+        Some(TouchDragAxis::Horizontal)
+    } else {
+        Some(TouchDragAxis::Vertical)
+    }
+}
+
 pub struct EventContext<'a> {
     environment: crate::environment::WindowEnvironment,
     pub(crate) theme: &'a Theme,
@@ -306,6 +340,8 @@ pub struct EventContext<'a> {
     focus_visible: bool,
     modifiers: KeyModifiers,
     pointer_press_intercepted: bool,
+    touch_scroll_axes: TouchScrollAxes,
+    deferred_touch_tap: bool,
     pub(crate) input_serial: u64,
     pub(crate) window_move_on_drag: bool,
     window_interaction: core::cell::Cell<Option<(u64, crate::decoration::WindowInteraction)>>,
@@ -409,6 +445,8 @@ impl<'a> EventContext<'a> {
             focus_visible: true,
             modifiers: KeyModifiers::default(),
             pointer_press_intercepted: false,
+            touch_scroll_axes: TouchScrollAxes::default(),
+            deferred_touch_tap: false,
             input_serial: 0,
             window_move_on_drag: false,
             window_interaction: core::cell::Cell::new(None),
@@ -419,6 +457,15 @@ impl<'a> EventContext<'a> {
             pane_container: None,
             environment: Default::default(),
         }
+    }
+
+    pub(crate) fn offer_touch_scroll(&mut self, axes: TouchScrollAxes) {
+        self.touch_scroll_axes.horizontal |= axes.horizontal;
+        self.touch_scroll_axes.vertical |= axes.vertical;
+    }
+
+    pub(crate) fn allow_deferred_touch_tap(&mut self) {
+        self.deferred_touch_tap = true;
     }
 
     pub(crate) fn set_command_context(
@@ -587,6 +634,7 @@ enum KeyboardFocusRequest {
 struct FocusTarget {
     bounds: Rect,
     identity: Option<AccessibilityIdentity>,
+    supports_touch_drag: bool,
 }
 
 impl From<&AccessibilityNode> for FocusTarget {
@@ -594,14 +642,30 @@ impl From<&AccessibilityNode> for FocusTarget {
         Self {
             bounds: node.bounds,
             identity: node.identity,
+            supports_touch_drag: matches!(
+                node.role,
+                crate::accessibility::AccessibilityRole::Slider
+                    | crate::accessibility::AccessibilityRole::Separator
+                    | crate::accessibility::AccessibilityRole::Switch
+                    | crate::accessibility::AccessibilityRole::TextField
+                    | crate::accessibility::AccessibilityRole::SpinButton
+            ),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PendingTouch {
+    origin: Point,
+    axes: TouchScrollAxes,
+    moved: bool,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct EventDispatcher {
     touch_pointer: Option<u64>,
     touch_emulating: bool,
+    pending_touch: Option<PendingTouch>,
     pointer_position: Option<Point>,
     focus_order: Vec<FocusTarget>,
     focused: Option<FocusTarget>,
@@ -770,6 +834,93 @@ impl EventDispatcher {
         result
     }
 
+    fn dispatch_touch(
+        &mut self,
+        root: &dyn View,
+        bounds: Rect,
+        id: u64,
+        phase: crate::platform::TouchPhase,
+        position: Point,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        use crate::platform::TouchPhase;
+        if phase == TouchPhase::Started && self.touch_pointer.is_none() {
+            self.touch_pointer = Some(id);
+        }
+
+        context.modifiers = self.modifiers;
+        context.touch_scroll_axes = TouchScrollAxes::default();
+        context.deferred_touch_tap = false;
+        let mut result = root.handle_event(bounds, &ViewEvent::Touch { id, phase, position }, context);
+        let axes = std::mem::take(&mut context.touch_scroll_axes);
+        let allow_tap = std::mem::take(&mut context.deferred_touch_tap);
+        if self.touch_pointer != Some(id) {
+            return result;
+        }
+
+        // A view that claimed the real contact cancels any synthetic pointer.
+        if result.is_consumed() {
+            self.pending_touch = None;
+            if std::mem::take(&mut self.touch_emulating) {
+                result = result.merge(self.dispatch(root, bounds, &PlatformEvent::PointerLeft, context));
+            }
+        } else if phase == TouchPhase::Started && (axes.horizontal || axes.vertical) {
+            self.pending_touch = Some(PendingTouch { origin: position, axes, moved: false });
+        } else if let Some(pending) = self.pending_touch {
+            let direction = touch_drag_axis(pending.origin, position);
+            let tap = phase == TouchPhase::Ended && !pending.moved && direction.is_none() && allow_tap;
+            let child_drag = phase == TouchPhase::Moved
+                && direction.is_some_and(|axis| !pending.axes.includes(axis))
+                && self.focus_order.iter()
+                    .find(|target| target.bounds.contains(pending.origin))
+                    .is_some_and(|target| target.supports_touch_drag);
+            if tap || child_drag {
+                self.pending_touch = None;
+                self.touch_emulating = true;
+                result = result.merge(self.touch_pointer_event(
+                    root, bounds, pending.origin, TouchPhase::Started, context,
+                ));
+                result = result.merge(self.touch_pointer_event(root, bounds, position, phase, context));
+            } else if direction.is_some() {
+                self.pending_touch = Some(PendingTouch { moved: true, ..pending });
+            }
+        } else if phase == TouchPhase::Started || self.touch_emulating {
+            self.touch_emulating = true;
+            result = result.merge(self.touch_pointer_event(root, bounds, position, phase, context));
+        }
+        if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+            self.touch_pointer = None;
+            self.touch_emulating = false;
+            self.pending_touch = None;
+        }
+        result
+    }
+
+    fn touch_pointer_event(
+        &mut self,
+        root: &dyn View,
+        bounds: Rect,
+        position: Point,
+        phase: crate::platform::TouchPhase,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        use crate::platform::TouchPhase;
+        let moved = self.dispatch(root, bounds, &PlatformEvent::PointerMoved {
+            x: position.x, y: position.y,
+        }, context);
+        let state = match phase {
+            TouchPhase::Started => ButtonState::Pressed,
+            TouchPhase::Ended => ButtonState::Released,
+            TouchPhase::Moved => return moved,
+            TouchPhase::Cancelled => {
+                return moved.merge(self.dispatch(root, bounds, &PlatformEvent::PointerLeft, context));
+            }
+        };
+        moved.merge(self.dispatch(root, bounds, &PlatformEvent::PointerButton {
+            button: PointerButton::Primary, state,
+        }, context))
+    }
+
     pub fn dispatch(
         &mut self,
         root: &dyn View,
@@ -778,78 +929,7 @@ impl EventDispatcher {
         context: &mut EventContext<'_>,
     ) -> EventResult {
         if let PlatformEvent::Touch { id, phase, x, y } = event {
-            use crate::platform::TouchPhase;
-            if *phase == TouchPhase::Started && self.touch_pointer.is_none() {
-                self.touch_pointer = Some(*id);
-            }
-            context.modifiers = self.modifiers;
-            let result = root.handle_event(
-                bounds,
-                &ViewEvent::Touch {
-                    id: *id,
-                    phase: *phase,
-                    position: Point::new(*x, *y),
-                },
-                context,
-            );
-            if self.touch_pointer != Some(*id) {
-                return result;
-            }
-            // Views that recognize gestures receive real contact IDs. Existing
-            // controls receive one primary pointer only when no view claims it.
-            let mut fallback = EventResult::Ignored;
-            if result == EventResult::Consumed {
-                if self.touch_emulating {
-                    fallback = self.dispatch(root, bounds, &PlatformEvent::PointerLeft, context);
-                }
-                self.touch_emulating = false;
-            } else if *phase == TouchPhase::Started || self.touch_emulating {
-                fallback = self.dispatch(
-                    root,
-                    bounds,
-                    &PlatformEvent::PointerMoved { x: *x, y: *y },
-                    context,
-                );
-                match phase {
-                    TouchPhase::Started => {
-                        self.touch_emulating = true;
-                        fallback = fallback.merge(self.dispatch(
-                            root,
-                            bounds,
-                            &PlatformEvent::PointerButton {
-                                button: PointerButton::Primary,
-                                state: ButtonState::Pressed,
-                            },
-                            context,
-                        ));
-                    }
-                    TouchPhase::Ended => {
-                        fallback = fallback.merge(self.dispatch(
-                            root,
-                            bounds,
-                            &PlatformEvent::PointerButton {
-                                button: PointerButton::Primary,
-                                state: ButtonState::Released,
-                            },
-                            context,
-                        ))
-                    }
-                    TouchPhase::Cancelled => {
-                        fallback = fallback.merge(self.dispatch(
-                            root,
-                            bounds,
-                            &PlatformEvent::PointerLeft,
-                            context,
-                        ))
-                    }
-                    TouchPhase::Moved => {}
-                }
-            }
-            if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
-                self.touch_pointer = None;
-                self.touch_emulating = false;
-            }
-            return result.merge(fallback);
+            return self.dispatch_touch(root, bounds, *id, *phase, Point::new(*x, *y), context);
         }
         let mut result = EventResult::Ignored;
         match event {
@@ -881,6 +961,7 @@ impl EventDispatcher {
             if !focused {
                 self.touch_pointer = None;
                 self.touch_emulating = false;
+                self.pending_touch = None;
                 self.pointer_position = None;
                 self.focused = None;
                 self.pending_focus_request = false;
@@ -1753,7 +1834,7 @@ mod unfocused_state_tests {
         second.focusable = true;
         let mut d = EventDispatcher::new();
         d.window_focused = true;
-        d.focused = Some(FocusTarget { bounds: a, identity: None });
+        d.focused = Some(FocusTarget { bounds: a, identity: None, supports_touch_drag: false });
         d.set_accessibility_nodes(&[second.clone()]);
         assert_eq!(d.focused.map(|target| target.bounds), None);
         assert!(d.pending_focus_request);
@@ -1871,7 +1952,7 @@ mod identified_focus_tests {
         second.bounds = b;
         let mut d = EventDispatcher::new();
         d.window_focused = true;
-        d.focused = Some(FocusTarget { bounds: a, identity: first.identity });
+        d.focused = Some(FocusTarget { bounds: a, identity: first.identity, supports_touch_drag: false });
         first.bounds = b;
         second.bounds = a;
         d.set_accessibility_nodes(&[first, second.clone()]);

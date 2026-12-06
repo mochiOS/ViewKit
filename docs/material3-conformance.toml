@@ -521,3 +521,12 @@ require_kvm = true
 files_keyboard_launch = true
 guest_settings_language = "English"
 checkpoints = ["sign-in", "desktop", "touch-opens-application-library", "library-filter-to-files", "library-files-tab-focus", "library-files-keyboard-launch"]
+
+[[rule]]
+id = "touch-scroll-gesture"
+title = "Touch swipes scroll overflowing content and preserve short taps on its controls"
+reference = "https://developer.android.com/develop/ui/compose/touch-input/pointer-input/understand-gestures"
+cargo_tests = [
+    "components::scroll::tests::touch_swipes_scroll_without_activating_a_button_and_short_taps_still_click",
+    "components::scroll::tests::vertical_touch_scroll_defers_slider_input_but_preserves_horizontal_slider_drag",
+]

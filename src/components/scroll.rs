@@ -4,10 +4,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::draw_command::DrawCommand;
-use crate::event::{EventContext, EventResult, ViewEvent};
+use crate::event::{EventContext, EventResult, TouchScrollAxes, ViewEvent, touch_drag_axis};
 use crate::geometry::{Point, Rect, Size};
 use crate::layout::{IntoStackChild, StackChild};
-use crate::platform::{Key, PointerButton};
+use crate::platform::{Key, PointerButton, TouchPhase};
 use crate::theme::ScrollBarTokens;
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
@@ -64,6 +64,14 @@ struct ScrollStateInner {
     cached_content_size: Size,
 
     vertical_drag_offset: Option<f32>,
+    touch: Option<ScrollTouch>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ScrollTouch {
+    id: u64,
+    last_position: Point,
+    scrolling: bool,
 }
 
 #[derive(Clone, Default)]
@@ -112,6 +120,7 @@ impl ScrollState {
 
     pub fn reset(&self) {
         self.set_offset(0.0, 0.0);
+        self.inner.borrow_mut().touch = None;
     }
 
     fn remember_layout(&self, axis: ScrollAxis, viewport_size: Size, content_size: Size) {
@@ -537,6 +546,101 @@ impl Scroll {
             .set_vertical_offset(geometry.maximum_offset * thumb_y / thumb_travel);
     }
 
+    fn handle_touch_scroll(
+        &self,
+        bounds: Rect,
+        viewport: Rect,
+        content_bounds: Rect,
+        content: &StackChild,
+        event: &ViewEvent,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        let ViewEvent::Touch { id, phase, position } = *event else {
+            return EventResult::Ignored;
+        };
+        let armed = self.state.inner.borrow().touch;
+        let own = armed.filter(|touch| touch.id == id);
+        if let Some(touch) = own.filter(|touch| touch.scrolling) {
+            if phase == TouchPhase::Moved {
+                self.apply_touch_scroll(bounds, viewport, content_bounds.size, touch, position, context);
+            } else if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                self.state.inner.borrow_mut().touch = None;
+            }
+            return EventResult::Consumed;
+        }
+
+        let child = if event.requires_broadcast() || viewport.contains(position) {
+            content.handle_event(content_bounds, event, context)
+        } else {
+            EventResult::Ignored
+        };
+        if child.is_consumed() {
+            if own.is_some() {
+                self.state.inner.borrow_mut().touch = None;
+            }
+            return child;
+        }
+
+        let axes = TouchScrollAxes {
+            horizontal: self.axis.allows_horizontal() && content_bounds.size.width > viewport.size.width,
+            vertical: self.axis.allows_vertical() && content_bounds.size.height > viewport.size.height,
+        };
+        match phase {
+            TouchPhase::Started if armed.is_none() && viewport.contains(position) && (axes.horizontal || axes.vertical) => {
+                self.state.inner.borrow_mut().touch = Some(ScrollTouch {
+                    id, last_position: position, scrolling: false,
+                });
+                context.offer_touch_scroll(axes);
+            }
+            TouchPhase::Moved => {
+                if let Some(touch) = own
+                    && let Some(axis) = touch_drag_axis(touch.last_position, position)
+                {
+                    if !axes.includes(axis) {
+                        self.state.inner.borrow_mut().touch = None;
+                    } else if self.apply_touch_scroll(bounds, viewport, content_bounds.size, touch, position, context) {
+                        content.handle_event(content_bounds, &ViewEvent::Touch {
+                            id, phase: TouchPhase::Cancelled, position,
+                        }, context);
+                        return EventResult::Consumed;
+                    }
+                }
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled if own.is_some() => {
+                self.state.inner.borrow_mut().touch = None;
+                if phase == TouchPhase::Ended && viewport.contains(position) {
+                    context.allow_deferred_touch_tap();
+                }
+            }
+            _ => {}
+        }
+        child
+    }
+
+    fn apply_touch_scroll(
+        &self,
+        bounds: Rect,
+        viewport: Rect,
+        content_size: Size,
+        touch: ScrollTouch,
+        position: Point,
+        context: &mut EventContext<'_>,
+    ) -> bool {
+        let previous = self.state.offset();
+        self.state.scroll_by(touch.last_position.x - position.x, touch.last_position.y - position.y);
+        let offset = self.state.clamp_offset(self.axis, viewport.size, content_size);
+        if touch.scrolling || offset != previous {
+            self.state.inner.borrow_mut().touch = Some(ScrollTouch {
+                last_position: position, scrolling: true, ..touch
+            });
+        }
+        if offset == previous {
+            return false;
+        }
+        context.request_redraw_in(bounds);
+        true
+    }
+
     fn handle_keyboard_scroll(
         &self,
         bounds: Rect,
@@ -546,7 +650,6 @@ impl Scroll {
         context: &mut EventContext<'_>,
     ) -> EventResult {
         let line = context.theme.layout.compact_control_height;
-        let page_x = viewport_size.width.max(line);
         let page_y = viewport_size.height.max(line);
         let previous = self.state.offset();
 
@@ -688,6 +791,7 @@ impl View for Scroll {
         if let ViewEvent::ReconcileComponents { retained } = event {
             if !retained.contains(&self.state.identity) {
                 self.state.end_vertical_drag();
+                self.state.inner.borrow_mut().touch = None;
             }
             if let Some(content) = &self.content {
                 return content.handle_event(bounds, event, context);
@@ -703,6 +807,9 @@ impl View for Scroll {
             return EventResult::Ignored;
         };
 
+        if matches!(event, ViewEvent::FocusChanged { focused: false }) {
+            self.state.inner.borrow_mut().touch = None;
+        }
         let viewport = self.content_viewport(bounds, context.theme.scrollbar);
         let content_size = self.content_size_for_event(content, viewport, context);
 
@@ -729,6 +836,9 @@ impl View for Scroll {
             content_size.height,
         );
 
+        if matches!(event, ViewEvent::Touch { .. }) {
+            return self.handle_touch_scroll(bounds, viewport, content_bounds, content, event, context);
+        }
         if let ViewEvent::PointerMoved { position } = event
             && !viewport.contains(*position)
         {
@@ -1003,6 +1113,7 @@ fn finite_positive(value: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::Button;
     use crate::theme::Theme;
     use crate::typography::{TextMeasurer, Typography};
 
@@ -1014,6 +1125,114 @@ mod tests {
         }
 
         fn paint(&self, _bounds: Rect, _context: &mut PaintContext<'_>) {}
+    }
+
+    struct TouchScrollContent<T>(T);
+
+    impl<T: View> View for TouchScrollContent<T> {
+        fn measure(&self, constraints: Constraints, _: &mut MeasureContext<'_>) -> Size {
+            constraints.constrain(Size::new(200.0, 300.0))
+        }
+
+        fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
+            self.0.paint(Rect::new(bounds.origin.x, bounds.origin.y, bounds.size.width, 112.0), context);
+        }
+
+        fn handle_event(&self, bounds: Rect, event: &ViewEvent, context: &mut EventContext<'_>) -> EventResult {
+            let area = Rect::new(bounds.origin.x, bounds.origin.y, bounds.size.width, 112.0);
+            if event.requires_broadcast() || event.is_inside(area) {
+                self.0.handle_event(area, event, context)
+            } else {
+                EventResult::Ignored
+            }
+        }
+    }
+
+    #[test]
+    fn touch_swipes_scroll_without_activating_a_button_and_short_taps_still_click() {
+        use crate::{event::EventDispatcher, platform::{PlatformEvent, TouchPhase}};
+        use std::cell::Cell;
+
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            let clicks = Rc::new(Cell::new(0));
+            let counter = clicks.clone();
+            let scroll = Scroll::vertical(TouchScrollContent(Button::new("Open").on_click(move || {
+                counter.set(counter.get() + 1);
+            })));
+            let bounds = Rect::new(0.0, 0.0, 200.0, 100.0);
+            let mut text = TextMeasurer::new();
+            let mut dispatcher = EventDispatcher::new();
+            let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+            let mut touch = |id, phase, x, y| {
+                dispatcher.dispatch(&scroll, bounds, &PlatformEvent::Touch { id, phase, x, y }, &mut context)
+            };
+
+            touch(1, TouchPhase::Started, 70.0, 75.0);
+            touch(1, TouchPhase::Moved, 69.0, 73.0);
+            touch(1, TouchPhase::Ended, 69.0, 73.0);
+            assert_eq!(clicks.get(), 1);
+            assert_eq!(scroll.state().offset_y(), 0.0);
+
+            touch(2, TouchPhase::Started, 70.0, 80.0);
+            touch(2, TouchPhase::Moved, 70.0, 24.0);
+            assert_eq!(scroll.state().offset_y(), 56.0, "a vertical finger swipe must move overflowing content");
+            touch(3, TouchPhase::Started, 69.0, 92.0);
+            touch(3, TouchPhase::Moved, 69.0, 16.0);
+            touch(3, TouchPhase::Ended, 69.0, 16.0);
+            assert_eq!(scroll.state().offset_y(), 56.0);
+            touch(2, TouchPhase::Cancelled, 70.0, -10.0);
+            assert_eq!(clicks.get(), 1);
+
+            touch(4, TouchPhase::Started, 77.0, 35.0);
+            touch(4, TouchPhase::Moved, 112.0, 35.0);
+            touch(4, TouchPhase::Ended, 112.0, 35.0);
+            assert_eq!(clicks.get(), 1, "a sideways swipe over a button must not become a tap");
+            touch(5, TouchPhase::Started, 77.0, 35.0);
+            touch(5, TouchPhase::Ended, 77.0, 35.0);
+            assert_eq!(clicks.get(), 2);
+
+            scroll.state().reset();
+            touch(6, TouchPhase::Started, 70.0, 35.0);
+            touch(6, TouchPhase::Moved, 70.0, 77.0);
+            touch(6, TouchPhase::Moved, 70.0, 35.0);
+            touch(6, TouchPhase::Ended, 70.0, 35.0);
+            assert_eq!(scroll.state().offset_y(), 0.0);
+            assert_eq!(clicks.get(), 2, "a drag that returns to its starting point must not become a tap");
+        }
+    }
+
+    #[test]
+    fn vertical_touch_scroll_defers_slider_input_but_preserves_horizontal_slider_drag() {
+        use crate::{
+            components::Slider, draw_command::DisplayList, event::EventDispatcher,
+            platform::{PlatformEvent, TouchPhase}, state::State,
+        };
+
+        let value = State::new(0.25);
+        let scroll = Scroll::vertical(TouchScrollContent(Slider::new(value.binding()).range(0.0..=1.0)));
+        let theme = Theme::MATERIAL_LIGHT;
+        let bounds = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let mut text = TextMeasurer::new();
+        let mut dispatcher = EventDispatcher::new();
+        let mut nodes = Vec::new();
+        scroll.paint(bounds, &mut PaintContext::new(&mut DisplayList::new(), &theme, &theme.typography, &mut text)
+            .with_accessibility_nodes(&mut nodes));
+        dispatcher.set_accessibility_nodes(&nodes);
+        let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+        let mut touch = |id, phase, x, y| {
+            dispatcher.dispatch(&scroll, bounds, &PlatformEvent::Touch { id, phase, x, y }, &mut context)
+        };
+        touch(1, TouchPhase::Started, 60.0, 56.0);
+        touch(1, TouchPhase::Moved, 60.0, 20.0);
+        touch(1, TouchPhase::Ended, 60.0, 20.0);
+        assert_eq!(scroll.state().offset_y(), 36.0);
+        assert_eq!(value.get(), 0.25);
+        scroll.state().reset();
+        touch(2, TouchPhase::Started, 60.0, 56.0);
+        touch(2, TouchPhase::Moved, 140.0, 56.0);
+        touch(2, TouchPhase::Ended, 140.0, 56.0);
+        assert_eq!(scroll.state().offset_y(), 0.0);
+        assert!(value.get() > 0.5, "the horizontal slider drag must still reach the slider");
     }
 
     #[test]
