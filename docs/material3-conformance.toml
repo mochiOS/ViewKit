@@ -28,6 +28,7 @@ cargo_tests = [
     "appearance::button_boundaries_follow_the_system_setting_in_custom_themes",
     "components::button::compatibility_tests::visible_button_boundaries_are_independent_of_hover_focus_and_icon_labels",
     "components::segment_control::tests::connected_segments_have_contrasting_boundaries_at_rest_when_requested",
+    "components::split_button::tests::visible_split_button_boundaries_follow_the_faces_at_rest",
 ]
 
 [[rule]]

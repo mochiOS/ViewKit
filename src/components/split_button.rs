@@ -149,6 +149,7 @@ impl SplitButton {
             .style(self.label_style(theme, self.enabled))
             .enabled(self.enabled)
             .focus_ring(false)
+            .boundary_drawn_by_parent()
             .shadow(ShadowStyle::None)
             .omochi(false)
             .on_click(move || {
@@ -163,10 +164,12 @@ impl SplitButton {
     }
 
     fn trigger(&self, theme: &Theme) -> Button {
-        self.menu.split_trigger(
-            self.label_style(theme, self.menu_enabled()),
-            theme.button_design.split(theme, self.size).trailing_icon,
-        )
+        self.menu
+            .split_trigger(
+                self.label_style(theme, self.menu_enabled()),
+                theme.button_design.split(theme, self.size).trailing_icon,
+            )
+            .boundary_drawn_by_parent()
     }
 
     fn bounds(&self, bounds: Rect, theme: &Theme) -> [Rect; 2] {
@@ -273,24 +276,42 @@ impl SplitButton {
                 radii,
                 color: colors.background,
             });
-        if colors.border.alpha != 0 {
+        let resting_outline = theme.show_button_boundaries && state != ControlVisualState::Disabled;
+        let default_width = theme.button_design.split(theme, self.size).outline_width;
+        let (outline, outline_width) = if resting_outline {
+            (
+                theme.colors.text_secondary.contrasting_outline_on(context.control_surface()),
+                default_width.max(2.0),
+            )
+        } else {
+            (colors.border, default_width)
+        };
+        if outline.alpha != 0 {
             context
                 .display_list
                 .push(DrawCommand::StrokeInsideRoundedCornersRect {
                     rect: bounds,
                     radii,
-                    color: colors.border,
-                    width: theme.button_design.split(theme, self.size).outline_width,
+                    color: outline,
+                    width: outline_width,
                 });
         }
         if focus_visible {
+            let ring_width = theme.button_design.tokens(theme).focus_ring_width;
+            let inset = if resting_outline
+                && bounds.size.width.min(bounds.size.height) > 2.0 * (outline_width + ring_width)
+            {
+                outline_width
+            } else {
+                0.0
+            };
             context
                 .display_list
                 .push(DrawCommand::StrokeInsideRoundedCornersRect {
-                    rect: bounds,
-                    radii,
+                    rect: bounds.expanded(-inset),
+                    radii: radii.map(|radius| (radius - inset).max(0.0)),
                     color: colors.foreground,
-                    width: theme.button_design.tokens(theme).focus_ring_width,
+                    width: ring_width,
                 });
         }
     }
@@ -459,6 +480,42 @@ mod tests {
                 assert_eq!(nodes[2].label.as_deref(), Some("Build options"));
                 assert_ne!(nodes[1].identity, nodes[2].identity);
                 assert!(nodes[1].focusable && nodes[2].focusable);
+            }
+        }
+    }
+
+    #[test]
+    fn visible_split_button_boundaries_follow_the_faces_at_rest() {
+        let bounds = Rect::new(12.0, 12.0, 144.0, 40.0);
+        for (mut theme, surface) in [(Theme::MATERIAL_LIGHT, Color::WHITE),
+                                     (Theme::MATERIAL_DARK, Color::BLACK)] {
+            theme.show_button_boundaries = true;
+            for has_menu in [false, true] {
+                let mut split = SplitButton::new("Build", "Build options");
+                if has_menu {
+                    split = split.option("Clean build", || {});
+                }
+                let mut list = DisplayList::new();
+                let mut text = TextMeasurer::new();
+                let mut context = PaintContext::new(&mut list, &theme, &theme.typography, &mut text);
+                context.with_control_surface(surface, |context| split.paint(bounds, context));
+                let fills = faces(&list);
+                let selected_faces = if has_menu { &fills[..] } else { &fills[..1] };
+                let outlines = list.commands().iter().filter_map(|command| match command {
+                    DrawCommand::StrokeInsideRoundedCornersRect { rect, radii, color, width } => {
+                        Some((*rect, *radii, *color, *width))
+                    }
+                    DrawCommand::StrokeInsideRoundedRect { .. }
+                    | DrawCommand::StrokeRoundedRect { .. } | DrawCommand::StrokeRect { .. } => {
+                        panic!("A split button boundary must use the four radii of its face")
+                    }
+                    _ => None,
+                }).collect::<Vec<_>>();
+                assert_eq!(outlines.len(), selected_faces.len());
+                for ((bounds, radii, _), (outline, corners, color, width)) in selected_faces.iter().zip(outlines) {
+                    assert_eq!((outline, corners, width), (*bounds, *radii, 2.0));
+                    assert!(color.contrast_ratio(surface) >= 3.0);
+                }
             }
         }
     }

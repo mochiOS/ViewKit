@@ -352,6 +352,7 @@ pub struct Button {
     on_click: Option<RefCell<Box<dyn FnMut()>>>,
     omochi_enabled: bool,
     focus_ring_visible: bool,
+    boundary_drawn_by_parent: bool,
     toolbar: bool,
 }
 
@@ -379,6 +380,7 @@ impl Button {
             on_click: None,
             omochi_enabled: true,
             focus_ring_visible: true,
+            boundary_drawn_by_parent: false,
             toolbar: false,
             intrinsic_label_size: RefCell::new(None),
         }
@@ -573,6 +575,11 @@ impl Button {
         self
     }
 
+    pub(super) fn boundary_drawn_by_parent(mut self) -> Self {
+        self.boundary_drawn_by_parent = true;
+        self
+    }
+
     pub(crate) fn with_interaction(interaction: ButtonInteractionState) -> Self {
         Self {
             interaction,
@@ -596,6 +603,7 @@ impl Button {
             on_click: None,
             omochi_enabled: false,
             focus_ring_visible: true,
+            boundary_drawn_by_parent: false,
             toolbar: false,
             intrinsic_label_size: RefCell::new(None),
         }
@@ -713,7 +721,9 @@ impl Button {
         let visual_state = self.interaction.visual_state();
         let design = context.theme.button_design;
         let tokens = design.tokens(context.theme);
-        let outline = context.theme.show_button_boundaries && self.enabled
+        let outline = context.theme.show_button_boundaries
+            && self.enabled
+            && !self.boundary_drawn_by_parent
             && matches!(self.accessibility_role, AccessibilityRole::Button | AccessibilityRole::ComboBox | AccessibilityRole::TreeItem);
         let stroke_width = if matches!(self.style, ButtonStyle::Custom { .. }) {
             context.theme.button.stroke_width
