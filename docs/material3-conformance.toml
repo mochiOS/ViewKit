@@ -359,6 +359,7 @@ reference = "https://www.w3.org/WAI/ARIA/apg/patterns/table/"
 cargo_tests = [
     "components::data_table::tests::headings_share_column_bounds_with_body_in_both_material_appearances",
     "components::data_table::tests::enlarged_table_metrics_preserve_columns_and_fit_the_full_text_line",
+    "components::data_table::tests::narrow_table_wraps_large_headings_without_losing_text_or_column_alignment",
 ]
 
 [[rule]]

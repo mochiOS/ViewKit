@@ -139,20 +139,34 @@ fn text_line_height(typography: &Typography, role: TextRole, font_scale: f32) ->
 
 struct DataTableHeader(DataTableColumns);
 
+impl DataTableHeader {
+    fn row(&self, width: f32, theme: &Theme) -> HStack {
+        self.0.layout(width, theme, |column| {
+            Box::new(HeaderCell { title: column.title.clone(), alignment: column.alignment })
+        })
+    }
+}
+
 impl View for DataTableHeader {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         let theme = context.theme;
         let line_height = text_line_height(
             context.typography, TextRole::Caption, context.text_measurer.font_scale(),
         );
-        let height = line_height.max(theme.controls.small_height) + theme.spacing.small;
-        constraints.constrain(Size::new(constraints.maximum.width, height))
+        let width = constraints.maximum.width;
+        let labels = if width.is_finite() {
+            self.row(width, theme)
+                .measure(Constraints::loose(Size::new(width, f32::INFINITY)), context)
+                .height
+        } else {
+            line_height
+        };
+        let height = labels.max(line_height).max(theme.controls.small_height) + theme.spacing.small;
+        constraints.constrain(Size::new(width, height))
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
-        self.0.layout(bounds.size.width, context.theme, |column| {
-            Box::new(HeaderCell { title: column.title.clone(), alignment: column.alignment })
-        }).paint(bounds, context);
+        self.row(bounds.size.width, context.theme).paint(bounds, context);
     }
 }
 
@@ -177,7 +191,7 @@ impl View for HeaderCell {
 impl HeaderCell {
     fn text(&self) -> Text {
         Text::caption(self.title.as_ref())
-            .single_line(true)
+            .accessibility_hidden(true)
             .tone(TextTone::Secondary)
             .alignment(self.alignment)
     }
@@ -249,6 +263,55 @@ mod tests {
                 assert!(heading.bounds.size.height >= theme.typography.caption.line_height * scale);
                 assert!(heading.bounds.origin.y + heading.bounds.size.height <= body_bounds.origin.y);
             }
+        }
+    }
+
+    #[test]
+    fn narrow_table_wraps_large_headings_without_losing_text_or_column_alignment() {
+        for (theme, title) in [
+            (Theme::MATERIAL_LIGHT, "Received Bytes"),
+            (Theme::MATERIAL_DARK, "受信バイト数"),
+            (Theme::MATERIAL_DARK, "Received Bytes"),
+            (Theme::MATERIAL_LIGHT, "受信バイト数"),
+        ] {
+            let columns = DataTableColumns::new([
+                DataTableColumn::new(0, "PID", 0.7),
+                DataTableColumn::new(1, title, 0.3).alignment(TextAlignment::End),
+            ]);
+            let header = DataTableHeader(columns.clone());
+            let mut text = TextMeasurer::new();
+            text.set_font_scale(24.0 / 13.0);
+            let mut context = MeasureContext {
+                theme: &theme, typography: &theme.typography, text_measurer: &mut text,
+            };
+            let mut measure_at = |width| header.measure(
+                Constraints::loose(Size::new(width, 200.0)), &mut context,
+            ).height;
+            let width = 315.0;
+            let narrow = measure_at(width);
+            let wide = measure_at(900.0);
+            assert!(narrow > wide, "a narrow table must make room for the complete column heading");
+
+            let mut display = DisplayList::new();
+            let mut nodes = Vec::new();
+            let mut paint = PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                .with_accessibility_nodes(&mut nodes);
+            header.paint(Rect::new(0.0, 0.0, width, narrow), &mut paint);
+            columns.row(width, &theme, |index, _| Box::new(BodyCell(index)))
+                .paint(Rect::new(0.0, narrow, width, 44.0), &mut paint);
+
+            let matching: Vec<_> = nodes.iter().filter(|node| node.label.as_deref() == Some(title)).collect();
+            assert_eq!(matching.len(), 1, "publish each heading once");
+            assert_eq!(matching[0].role, AccessibilityRole::TableColumnHeader);
+            let cell = nodes.iter().find(|node| node.label.as_deref() == Some("1")).unwrap();
+            let heading = matching[0].bounds;
+            assert_eq!(heading.origin.x, cell.bounds.origin.x);
+            assert_eq!(heading.size.width, cell.bounds.size.width);
+            assert!(heading.origin.y + heading.size.height <= narrow + 0.01);
+            assert!(display.commands().iter().any(|command| matches!(command,
+                crate::draw_command::DrawCommand::DrawText { command }
+                    if command.text == title && command.bounds.size.height >= 2.0 * command.line_height
+            )));
         }
     }
 
