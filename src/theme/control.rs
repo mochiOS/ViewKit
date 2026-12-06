@@ -824,6 +824,18 @@ pub struct MessageBubbleTokens {
     pub radius: CornerRadius,
 }
 
+/// Material notification indicators. The label grows with accessibility text size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NotificationBadgeTokens {
+    pub background: Color,
+    pub foreground: Color,
+    pub dot_diameter: f32,
+    pub count_minimum: f32,
+    pub count_padding: f32,
+    pub label: super::TypographyToken,
+    pub radius: CornerRadius,
+}
+
 /// Visual recipe for compact, non-interactive status badges.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BadgeTokens {
@@ -835,6 +847,7 @@ pub struct BadgeTokens {
     pub warning_background: Color,
     pub error_background: Color,
     pub semantic_foreground: Color,
+    pub notification: Option<NotificationBadgeTokens>,
     pub horizontal_padding: f32,
     pub vertical_padding: f32,
     pub radius: CornerRadius,
@@ -851,6 +864,7 @@ impl BadgeTokens {
             warning_background: colors.warning_soft,
             error_background: colors.destructive_soft,
             semantic_foreground: colors.text_primary,
+            notification: None,
             horizontal_padding: FigmaTokens::SPACING.space_8,
             vertical_padding: FigmaTokens::SPACING.space_2,
             radius: CornerRadius::Small,

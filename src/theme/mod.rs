@@ -29,7 +29,7 @@ pub use control::{
     CircularProgressTokens, CircularProgressWave,
     ConnectedSelectionTokens, ControlAppearance,
     ControlVisualState, DialogTokens, LinearProgressMotion, LinearProgressWave, ListTokens, MenuTokens,
-    MessageBubbleTokens, PickerTokens, PopoverTokens, ProgressBarTokens, ProgressKeyframe,
+    MessageBubbleTokens, NotificationBadgeTokens, PickerTokens, PopoverTokens, ProgressBarTokens, ProgressKeyframe,
     SegmentedControlTokens, SelectionControlTokens, SliderTokens,
     StepperTokens, SurfaceTokens, SwitchTokens, TabsTokens, TextFieldTokens, TooltipTokens,
 };

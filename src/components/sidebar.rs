@@ -9,7 +9,7 @@ use crate::theme::{ShadowStyle, Theme};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
 use super::{
-    Button, ButtonInteractionState, HStack, Icon, Rectangle, RectangleColor, SymbolName, Text,
+    Button, ButtonInteractionState, HStack, Icon, NotificationBadge, Rectangle, RectangleColor, SymbolName, Text,
     VStack, ZStackAlignment,
 };
 
@@ -17,11 +17,16 @@ use super::row_appearance::{RowAppearance, RowLeading, paint_keyboard_focus};
 
 type Callback = Rc<RefCell<Box<dyn FnMut()>>>;
 
+enum SidebarDetail {
+    Text(String),
+    Badge(NotificationBadge),
+}
+
 /// Navigation row sharing selection, hover and inactive-window treatment with
 /// ListRow. Optional icons use the existing VK Symbols and common leading slot.
 pub struct SidebarItem {
     label: String,
-    trailing: Option<String>,
+    trailing: Option<SidebarDetail>,
     symbol: Option<SymbolName>,
     leading: Option<Rc<dyn View>>,
     indent: f32,
@@ -288,7 +293,13 @@ impl SidebarItem {
     /// selection and hit area; an empty detail reserves no additional space.
     pub fn trailing(mut self, detail: impl Into<String>) -> Self {
         let detail = detail.into();
-        self.trailing = (!detail.is_empty()).then_some(detail);
+        self.trailing = (!detail.is_empty()).then_some(SidebarDetail::Text(detail));
+        self
+    }
+
+    /// Displays a passive status indicator and includes its description in the row name.
+    pub fn trailing_badge(mut self, badge: NotificationBadge) -> Self {
+        self.trailing = Some(SidebarDetail::Badge(badge.accessibility_hidden(true)));
         self
     }
 
@@ -342,15 +353,23 @@ impl SidebarItem {
                 .flex_grow(1.0)
                 .flex_shrink(1.0),
         );
-        if let Some(detail) = &self.trailing {
-            content = content.child(
-                Text::caption(detail.clone())
-                    .single_line(true)
-                    .color(appearance.secondary)
-                    .layout()
-                    .flex_shrink(0.0),
-            );
-        }
+        let accessible_label = match &self.trailing {
+            Some(SidebarDetail::Text(detail)) => {
+                content = content.child(
+                    Text::caption(detail.clone())
+                        .single_line(true)
+                        .color(appearance.secondary)
+                        .layout()
+                        .flex_shrink(0.0),
+                );
+                self.label.clone()
+            }
+            Some(SidebarDetail::Badge(badge)) => {
+                content = content.child(badge.clone().layout().flex_shrink(0.0));
+                format!("{}, {}", self.label, badge.description())
+            }
+            None => self.label.clone(),
+        };
         let label_inset = if self.wraps_label { theme.spacing.extra_small } else { 0.0 };
         let mut button = Button::with_interaction(self.interaction.clone())
             .content_padding(false)
@@ -367,7 +386,7 @@ impl SidebarItem {
             .alignment(ZStackAlignment::Leading)
             .radius(theme.button.radius)
             .accessibility_role(AccessibilityRole::Button)
-            .accessibility_label(self.label.clone())
+            .accessibility_label(accessible_label)
             .accessibility_selected(self.selected);
         if let Some(tree_item) = self.tree_item {
             button = button.accessibility_tree_item(tree_item);
@@ -386,7 +405,7 @@ impl View for SidebarItem {
             .button(context.theme, true)
             .measure(constraints, context);
         let minimum_height = context.theme.layout.control_height;
-        let height = if self.wraps_label {
+        let height = if self.wraps_label || matches!(self.trailing, Some(SidebarDetail::Badge(_))) {
             measured.height.max(minimum_height)
         } else {
             minimum_height

@@ -524,6 +524,20 @@ const fn apply_roles(mut theme: Theme, roles: Roles) -> Theme {
     theme.message_bubble.sent_foreground = roles.on_primary;
     theme.badge.accent_foreground = roles.on_tertiary_container;
     theme.badge.accent_background = roles.tertiary_container;
+    // AndroidX Material BadgeTokens: error/on-error with LabelSmall and full corners.
+    theme.badge.notification = Some(super::NotificationBadgeTokens {
+        background: roles.error,
+        foreground: roles.on_error,
+        dot_diameter: 6.0,
+        count_minimum: 16.0,
+        count_padding: 4.0,
+        label: super::TypographyToken {
+            font_size: 11.0,
+            line_height: 16.0,
+            font_weight: 500,
+        },
+        radius: CornerRadius::Full,
+    });
     theme.shell = ShellTokens {
         bar_background: roles.container.with_alpha(244),
         window_background: roles.surface,

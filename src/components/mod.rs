@@ -94,7 +94,7 @@ pub use action_toolbar::{ActionToolbar, ActionToolbarState};
 pub use adaptive_grid::AdaptiveGrid;
 pub use application_placeholder::ApplicationPlaceholder;
 pub use avatar::{Avatar, AvatarSize};
-pub use badge::{Badge, BadgeTone};
+pub use badge::{Badge, BadgeTone, NotificationBadge};
 pub use button::{Button, ButtonColor, ButtonInteractionState, ButtonSize, ButtonStyle};
 pub use button_group::ButtonGroup;
 pub use card::Card;
