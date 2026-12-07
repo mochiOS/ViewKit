@@ -71,6 +71,8 @@ def verify_lab(rule, evidence, revision, digest):
         report = json.loads((directory / "lab-result.json").read_text(encoding="utf-8"))
         if report["imageSha256"] != digest or report["workspaceCommit"] != revision:
             return "failed", "The Product Lab report identifies a different image or workspace revision."
+        if "trialSources" in report:
+            return "failed", "The Product Lab report uses a modified trial image."
         if report["appearance"] != rule["lab_profile"]:
             return "failed", "The Product Lab report identifies a different appearance."
         if "boot_appearance" in rule and report["bootAppearance"] != rule["boot_appearance"]:
@@ -82,8 +84,6 @@ def verify_lab(rule, evidence, revision, digest):
         if report["passed"] is not True or report["failures"] != []:
             return "failed", "Product Lab reported a failing scenario."
         if rule.get("files_keyboard_launch"):
-            if "trialSources" in report:
-                return "failed", "The Files keyboard rule requires the reviewed full image."
             keyboard = report["keyboardLibrary"]
             if (
                 keyboard.get("filteredFor") != "org.mochios.files"

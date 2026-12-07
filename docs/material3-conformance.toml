@@ -344,6 +344,15 @@ cargo_tests = [
 ]
 
 [[rule]]
+id = "primary-navigation-tabs"
+title = "Primary tabs draw a rounded indicator below the selected label in both appearances and skip disabled destinations"
+reference = "https://developer.android.com/develop/ui/compose/components/tabs"
+cargo_tests = [
+    "components::tabs::tests::material_navigation_tabs_draw_a_content_width_primary_indicator",
+    "components::tabs::tests::disabled_navigation_tabs_do_not_change_selection_on_click",
+]
+
+[[rule]]
 id = "horizontal-tab-keyboard-focus"
 title = "Visible keyboard focus follows the actual tab and horizontal navigation leaves vertical keys to the page"
 reference = "https://www.w3.org/WAI/ARIA/apg/patterns/tabs/"
