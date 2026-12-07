@@ -1619,9 +1619,9 @@ where
         codepoint: u32,
         modifiers: KeyModifiers,
     ) -> Option<PlatformEvent> {
-        // The physical Tab key already reached the focused view. Sending a
-        // second text event would steal focus from the next control or indent twice.
-        if keycode == KEY_TAB {
+        // Focus traversal and paging already use the physical key. A
+        // synthetic selection event would also change text or commit the IME.
+        if matches!(keycode, KEY_TAB | KEY_PAGE_UP | KEY_PAGE_DOWN) {
             return None;
         }
         if modifiers.shortcut() {
@@ -1671,8 +1671,6 @@ where
                     PlatformEvent::End
                 }
             }
-            KEY_PAGE_UP => PlatformEvent::SelectHome,
-            KEY_PAGE_DOWN => PlatformEvent::SelectEnd,
             _ => return None,
         })
     }
