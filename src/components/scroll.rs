@@ -675,10 +675,10 @@ impl Scroll {
             ViewEvent::KeyPressed {
                 key: Key::PageDown, ..
             } if self.axis.allows_vertical() => self.state.scroll_by(0.0, page_y),
-            ViewEvent::Home | ViewEvent::KeyPressed { key: Key::Home, .. } => {
-                self.state.set_offset(0.0, 0.0)
-            }
-            ViewEvent::End | ViewEvent::KeyPressed { key: Key::End, .. } => self.state.set_offset(
+            // Desktop backends also send Home/End text-editing events. Only
+            // the physical key should scroll, after focused children see it.
+            ViewEvent::KeyPressed { key: Key::Home, .. } => self.state.set_offset(0.0, 0.0),
+            ViewEvent::KeyPressed { key: Key::End, .. } => self.state.set_offset(
                 if self.axis.allows_horizontal() {
                     (content_size.width - viewport_size.width).max(0.0)
                 } else {
@@ -1430,7 +1430,10 @@ mod tests {
         let mut cx = EventContext::new(&theme, &theme.typography, &mut fonts);
         assert!(
             scroll
-                .handle_event(bounds, &ViewEvent::End, &mut cx)
+                .handle_event(
+                    bounds, &ViewEvent::KeyPressed { key: Key::End, modifiers: Default::default() },
+                    &mut cx,
+                )
                 .is_consumed()
         );
         assert_eq!(state.offset_x(), 260. - viewport.size.width);
@@ -1447,6 +1450,51 @@ mod tests {
                 .content_viewport(bounds, theme.scrollbar),
             bounds
         );
+    }
+
+    #[test]
+    fn segmented_selection_keeps_the_picker_visible_after_the_native_end_key() {
+        use crate::components::{SegmentedControl, VStack};
+        use crate::event::EventDispatcher;
+        use crate::platform::PlatformEvent;
+        use crate::state::State;
+
+        let selection = State::new(0);
+        let offset = ScrollState::new();
+        let scroll = Scroll::new(offset.clone()).content(
+            VStack::new()
+                .child(SegmentedControl::new(selection.binding())
+                    .item(0, "US")
+                    .item(1, "JIS")
+                    .item(2, "Kana"))
+                .child(FixedContent),
+        );
+        let bounds = Rect::new(0., 0., 360., 160.);
+        let theme = Theme::MATERIAL_LIGHT;
+        let mut text = TextMeasurer::new();
+        let mut list = crate::draw_command::DisplayList::new();
+        let mut nodes = Vec::new();
+        let mut dispatcher = EventDispatcher::new();
+        let key = |key| PlatformEvent::KeyPressed { key, modifiers: Default::default() };
+
+        scroll.paint(bounds, &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+            .with_viewport_bounds(bounds)
+            .with_accessibility_nodes(&mut nodes));
+        let mut events = EventContext::new(&theme, &theme.typography, &mut text);
+        dispatcher.dispatch(&scroll, bounds, &PlatformEvent::Focused(true), &mut events);
+        dispatcher.set_accessibility_nodes(&nodes);
+        dispatcher.dispatch(&scroll, bounds, &key(Key::Tab), &mut events);
+
+        for (physical, editing, expected) in [
+            (Key::End, PlatformEvent::End, 2),
+            (Key::ArrowLeft, PlatformEvent::ArrowLeft, 1),
+            (Key::Home, PlatformEvent::Home, 0),
+        ] {
+            assert!(dispatcher.dispatch(&scroll, bounds, &key(physical), &mut events).is_consumed());
+            assert_eq!(selection.get(), expected);
+            dispatcher.dispatch(&scroll, bounds, &editing, &mut events);
+            assert_eq!(offset.offset_y(), 0., "the editing event must not scroll the picker away");
+        }
     }
 
     #[test]
