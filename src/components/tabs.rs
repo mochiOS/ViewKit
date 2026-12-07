@@ -1,13 +1,14 @@
 mod reorder;
 
 use crate::accessibility::{AccessibilityIdentity, AccessibilityNode, AccessibilityRole};
+use crate::animation::Animation;
 use crate::draw_command::DrawCommand;
 use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Point, Rect, Size};
 use crate::layout::{IntoStackChild, StackAlignment, StackGap, ViewExt};
 use crate::platform::{Key, PointerButton};
 use crate::state::Binding;
-use crate::theme::{Color, ControlSize, CornerRadius, ShadowStyle, Theme};
+use crate::theme::{Color, ControlSize, CornerRadius, NavigationTabTokens, ShadowStyle, Theme};
 use crate::typography::{TextRole, Typography};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 use std::time::{Duration, Instant};
@@ -172,13 +173,20 @@ impl Tabs {
         self
     }
 
+    fn navigation_tokens(&self, theme: &Theme) -> Option<NavigationTabTokens> {
+        if self.document_style {
+            return None;
+        }
+        theme.design_system.navigation_tabs(theme)
+    }
+
     fn height(&self, theme: &Theme) -> f32 {
         match self.size {
             Some(ControlSize::Touch) => theme.controls.touch_height,
             Some(ControlSize::Small) => theme.controls.small_height,
             Some(ControlSize::Medium) => theme.controls.height,
             Some(ControlSize::Large) => theme.controls.large_height,
-            None => theme.tabs.height,
+            None => self.navigation_tokens(theme).map_or(theme.tabs.height, |tabs| tabs.height),
         }
     }
 
@@ -367,7 +375,16 @@ impl Tabs {
         let selected = self.selection.get() == item.value;
         let enabled = self.enabled && item.enabled;
 
-        let foreground = if !enabled {
+        let navigation = self.navigation_tokens(theme);
+        let foreground = if let Some(tokens) = navigation {
+            if !enabled {
+                tokens.disabled
+            } else if selected {
+                tokens.selected
+            } else {
+                tokens.unselected
+            }
+        } else if !enabled {
             theme.tabs.disabled_foreground
         } else if selected {
             theme.tabs.selected_foreground
@@ -381,7 +398,7 @@ impl Tabs {
             .content_padding(false)
             .style(ButtonStyle::Custom {
                 background,
-                hovered_background: if selected {
+                hovered_background: if navigation.is_some() || selected {
                     theme.tabs.background
                 } else {
                     theme.tabs.hovered_background
@@ -404,16 +421,7 @@ impl Tabs {
             .accessibility_selected(selected);
         let leading_size = self.leading_size(item, theme);
         let content_height = leading_size.max(label_height).min(strip_height);
-        let text = Text::label(item.label.clone())
-            .accessibility_hidden(true)
-            .weight(if selected { 600 } else { 500 })
-            .alignment(if item.symbol.is_some() || item.leading.is_some() {
-                crate::typography::TextAlignment::Start
-            } else {
-                crate::typography::TextAlignment::Center
-            })
-            .color(foreground)
-            .single_line(true);
+        let text = self.item_label(item, selected && navigation.is_none(), foreground);
         let mut label = HStack::new()
             .gap(StackGap::Small)
             .alignment(StackAlignment::Center);
@@ -489,6 +497,19 @@ impl Tabs {
                 }
             })
     }
+    fn item_label(&self, item: &TabItem, emphasized: bool, foreground: Color) -> Text {
+        Text::label(item.label.clone())
+            .accessibility_hidden(true)
+            .weight(if emphasized { 600 } else { 500 })
+            .alignment(if item.symbol.is_some() || item.leading.is_some() {
+                crate::typography::TextAlignment::Start
+            } else {
+                crate::typography::TextAlignment::Center
+            })
+            .color(foreground)
+            .single_line(true)
+    }
+
     fn stack(&self, theme: &Theme, strip_height: f32, label_height: f32) -> HStack {
         HStack::new()
             .alignment(StackAlignment::Center)
@@ -617,6 +638,73 @@ impl Tabs {
         }
         None
     }
+    fn navigation_indicator(
+        &self,
+        index: usize,
+        strip: Rect,
+        tokens: NavigationTabTokens,
+        context: &mut PaintContext<'_>,
+    ) -> Rect {
+        let item = &self.items[index];
+        let tab_width = self.width(context.theme);
+        let center = strip.origin.x + tab_width * (index as f32 + 0.5);
+        let label = self.item_label(item, false, tokens.selected).measure(
+            Constraints::loose(Size::new(tab_width, strip.size.height)),
+            &mut MeasureContext {
+                theme: context.theme,
+                typography: context.typography,
+                text_measurer: context.text_measurer,
+            },
+        );
+        let leading = if item.symbol.is_some() || item.leading.is_some() {
+            self.leading_size(item, context.theme) + context.theme.spacing.small
+        } else {
+            0.0
+        };
+        let reserve_close = if item.close.is_some() {
+            context.theme.controls.small_height + context.theme.spacing.small
+        } else {
+            0.0
+        };
+        let width = (label.width + leading).max(tokens.minimum_indicator_width)
+            .min((tab_width - reserve_close).max(0.0));
+        let height = tokens.indicator_height.min(strip.size.height);
+        Rect::new(center - width / 2.0, strip.origin.y + strip.size.height - height, width, height)
+    }
+
+    fn paint_navigation_indicator(
+        &self, strip: Rect, tokens: NavigationTabTokens, context: &mut PaintContext<'_>,
+    ) {
+        let Some(index) = self.selected_index(self.selection.get()) else {
+            return;
+        };
+        let mut rect = self.navigation_indicator(index, strip, tokens, context);
+        let motion = context.theme.motion.selection;
+        if self.enabled && !motion.duration.is_zero()
+            && let Some(change) = self.selection.transition()
+            && let Some(previous) = self.selected_index(change.from)
+        {
+            let sample = Animation::new(change.started_at, motion.duration)
+                .easing(motion.easing)
+                .sample(Instant::now());
+            if let Some(next) = sample.next_redraw_at {
+                let from = self.navigation_indicator(previous, strip, tokens, context);
+                let progress = sample.progress.clamp(0.0, 1.0);
+                rect.origin.x = from.origin.x + (rect.origin.x - from.origin.x) * progress;
+                rect.size.width = from.size.width + (rect.size.width - from.size.width) * progress;
+                context.request_redraw_in_at(strip, next);
+            }
+        }
+        context.display_list.push(DrawCommand::PushClip { rect: strip });
+        let item_enabled = self.enabled && self.items[index].enabled;
+        context.display_list.push(DrawCommand::FillRoundedRect {
+            rect,
+            radius: tokens.indicator_radius,
+            color: if item_enabled { tokens.selected } else { tokens.disabled },
+        });
+        context.display_list.push(DrawCommand::PopClip);
+    }
+
 }
 
 impl View for Tabs {
@@ -651,7 +739,42 @@ impl View for Tabs {
             (self.width(context.theme) * self.items.len() as f32).min(bounds.size.width),
             strip_height,
         );
-        if !self.document_style {
+        let navigation = self.navigation_tokens(context.theme);
+        if let Some(tokens) = navigation {
+            let background = Rect::new(
+                bounds.origin.x, bounds.origin.y, bounds.size.width, strip_height,
+            );
+            context.display_list.push(DrawCommand::FillRect {
+                rect: background,
+                color: tokens.surface,
+            });
+            let divider_height = context.theme.divider.thickness.min(strip_height);
+            context.display_list.push(DrawCommand::FillRect {
+                rect: Rect::new(
+                    background.origin.x, background.origin.y + strip_height - divider_height,
+                    background.size.width, divider_height,
+                ),
+                color: tokens.divider,
+            });
+            let tab_width = self.width(context.theme);
+            let press = self.interaction_state.selection_motion.drag_position();
+            for (index, item) in self.items.iter().enumerate().filter(|(_, item)| self.enabled && item.enabled) {
+                let left = strip_bounds.origin.x + index as f32 * tab_width;
+                let width = tab_width.min((strip_bounds.origin.x + strip_bounds.size.width - left).max(0.0));
+                let opacity = if press.is_some_and(|x| x >= left && x < left + width) {
+                    tokens.press_opacity
+                } else if press.is_none() && item.interaction.is_hovered() {
+                    tokens.hover_opacity
+                } else {
+                    continue;
+                };
+                let ink = if self.selection.get() == item.value { tokens.selected } else { tokens.unselected };
+                context.display_list.push(DrawCommand::FillRect {
+                    rect: Rect::new(left, strip_bounds.origin.y, width, strip_height),
+                    color: ink.with_alpha(opacity),
+                });
+            }
+        } else if !self.document_style {
             Rectangle::new()
                 .color(RectangleColor::Custom(context.theme.tabs.strip_background))
                 .radius(CornerRadius::Custom(14.0))
@@ -675,7 +798,9 @@ impl View for Tabs {
                 color: context.theme.tabs.content_background,
             });
         }
-        if let Some(selected_index) = self.selected_index(self.selection.get()) {
+        if let Some(selected_index) = self.selected_index(self.selection.get())
+            .filter(|_| navigation.is_none())
+        {
             let width = self.width(context.theme);
             let centers = self.tab_centers(bounds, context.theme);
             let fallback_center = centers[selected_index];
@@ -741,6 +866,9 @@ impl View for Tabs {
             context.display_list.push(DrawCommand::PopClip);
         }
         stack.paint(strip_bounds, context);
+        if let Some(tokens) = navigation {
+            self.paint_navigation_indicator(strip_bounds, tokens, context);
+        }
         if let Some(index) = self.items.iter().position(|item| {
             self.enabled && item.enabled && item.interaction.is_focus_visible()
         }) {
@@ -880,6 +1008,13 @@ impl View for Tabs {
                 position,
                 button: PointerButton::Primary,
             } if self.enabled && bounds.contains(*position) && !centers.is_empty() => {
+                if self.navigation_tokens(context.theme()).is_some()
+                    && !self.items.iter().zip(&child_bounds).any(|(item, tab)| {
+                        item.enabled && tab.contains(*position)
+                    })
+                {
+                    return EventResult::Ignored;
+                }
                 self.interaction_state
                     .activation_origin
                     .set(Some(*position));
@@ -904,6 +1039,16 @@ impl View for Tabs {
                 position,
                 button: PointerButton::Primary,
             } if self.interaction_state.selection_motion.is_dragging() => {
+                if self.navigation_tokens(context.theme()).is_some()
+                    && !self.items.iter().zip(&child_bounds).any(|(item, tab)| {
+                        item.enabled && tab.contains(*position)
+                    })
+                {
+                    self.interaction_state.activation_origin.set(None);
+                    self.interaction_state.selection_motion.cancel(current_center);
+                    context.request_redraw_in(strip_bounds);
+                    return EventResult::Consumed;
+                }
                 let mut index = self
                     .interaction_state
                     .selection_motion
@@ -1352,6 +1497,61 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn material_navigation_tabs_draw_a_content_width_primary_indicator() {
+        for mut theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            theme.motion = theme.motion.reduced();
+            let selection = State::new(0_usize);
+            let tabs = Tabs::new(selection.binding()).item_width(120.0)
+                .item(0, "A").item(1, "システム設定");
+            let mut measurer = TextMeasurer::new();
+            let typography = theme.typography;
+            let mut measure = MeasureContext {
+                theme: &theme, typography: &typography, text_measurer: &mut measurer,
+            };
+            let size = tabs.measure(Constraints::loose(Size::new(240.0, 120.0)), &mut measure);
+            assert_eq!(size, Size::new(240.0, 48.0));
+            let render = |measurer: &mut TextMeasurer| {
+                let mut list = DisplayList::new();
+                tabs.paint(
+                    Rect::new(0.0, 0.0, size.width, size.height),
+                    &mut PaintContext::new(&mut list, &theme, &typography, measurer),
+                );
+                list.commands().iter().find_map(|command| match command {
+                    DrawCommand::FillRoundedRect { rect, radius, color }
+                        if *color == theme.colors.accent && *radius == 3.0 => Some(*rect),
+                    _ => None,
+                }).expect("a primary tab indicator")
+            };
+            let first = render(&mut measurer);
+            assert_eq!(first, Rect::new(48.0, 45.0, 24.0, 3.0));
+            selection.set(1);
+            let next = render(&mut measurer);
+            assert_eq!(next.origin.y, 45.0);
+            assert!((next.origin.x + next.size.width / 2.0 - 180.0).abs() < 0.01);
+            assert!(next.size.width > first.size.width && next.size.width <= 120.0);
+        }
+    }
+
+    #[test]
+    fn disabled_navigation_tabs_do_not_change_selection_on_click() {
+        let theme = Theme::MATERIAL_LIGHT;
+        let selection = State::new(0_usize);
+        let tabs = Tabs::new(selection.binding()).item_width(100.0)
+            .item(0, "First").item(1, "Second").disabled_item(2, "Unavailable");
+        let mut measurer = TextMeasurer::new();
+        let bounds = Rect::new(0.0, 0.0, 300.0, 48.0);
+        let position = Point::new(250.0, 20.0);
+        let mut context = EventContext::new(&theme, &theme.typography, &mut measurer);
+        tabs.handle_event(bounds, &ViewEvent::PointerPressed {
+            position, button: PointerButton::Primary,
+        }, &mut context);
+        tabs.handle_event(bounds, &ViewEvent::PointerReleased {
+            position, button: PointerButton::Primary,
+        }, &mut context);
+        assert_eq!(selection.get(), 0);
     }
 
     #[test]

@@ -115,6 +115,21 @@ pub(crate) struct FloatingToolbarTokens {
     pub shadow: ShadowStyle,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct NavigationTabTokens {
+    pub height: f32,
+    pub surface: Color,
+    pub divider: Color,
+    pub selected: Color,
+    pub unselected: Color,
+    pub disabled: Color,
+    pub minimum_indicator_width: f32,
+    pub indicator_height: f32,
+    pub indicator_radius: f32,
+    pub hover_opacity: u8,
+    pub press_opacity: u8,
+}
+
 pub(crate) struct DockedToolbarTokens {
     pub height: f32,
     pub inset: f32,
@@ -169,6 +184,13 @@ pub enum DesignSystem {
 }
 
 impl DesignSystem {
+    pub(crate) fn navigation_tabs(self, theme: &Theme) -> Option<NavigationTabTokens> {
+        match self {
+            Self::Material3Expressive => Some(super::material3::navigation_tabs(theme)),
+            Self::Omochi => None,
+        }
+    }
+
     pub(crate) fn software_keyboard(self, theme: &Theme) -> SoftwareKeyboardTokens {
         match self {
             Self::Material3Expressive => super::material3::software_keyboard(theme),

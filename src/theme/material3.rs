@@ -30,6 +30,24 @@ pub(super) const STANDARD_BUTTON_GROUP: ButtonGroupTokens = ButtonGroupTokens {
     overflow_tone: IconButtonTone::Accent,
 };
 
+pub(super) fn navigation_tabs(theme: &Theme) -> super::design::NavigationTabTokens {
+    // Reference: https://m3.material.io/components/tabs/specs
+    // AndroidX PrimaryNavigationTabTokens v0_162 and TabRowDefaults.PrimaryIndicator.
+    super::design::NavigationTabTokens {
+        height: 48.0,
+        surface: theme.colors.background,
+        divider: theme.colors.border,
+        selected: theme.colors.accent,
+        unselected: theme.colors.text_secondary,
+        disabled: theme.colors.text_disabled,
+        minimum_indicator_width: 24.0,
+        indicator_height: 3.0,
+        indicator_radius: 3.0,
+        hover_opacity: 20,
+        press_opacity: 26,
+    }
+}
+
 pub(super) fn navigation(theme: &Theme, presentation: NavigationPresentation) -> super::design::NavigationTokens {
     use NavigationPresentation::*;
     let roles = roles(theme.is_dark());

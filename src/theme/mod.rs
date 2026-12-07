@@ -36,7 +36,7 @@ pub use control::{
 pub use control_metrics::{ControlMetrics, ControlSize, RowDensity};
 pub use design::DesignSystem;
 pub use desktop::{WindowCaptionStyle, WindowControlStyle};
-pub(crate) use design::{ModalDrawerTokens, ModalRailTokens, NavigationTokens};
+pub(crate) use design::{ModalDrawerTokens, ModalRailTokens, NavigationTabTokens, NavigationTokens};
 pub use divider::{DividerThickness, DividerTokens};
 pub use figma::{
     AccentColorTokens, BackgroundColorTokens, BorderColorTokens, ErrorColorTokens,
