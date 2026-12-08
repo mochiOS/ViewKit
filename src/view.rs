@@ -245,15 +245,31 @@ impl<'a> PaintContext<'a> {
         self.accessibility_nodes = nodes;
     }
 
-    /// Keep the accessibility targets of a clipped view inside its visible area.
+    /// A row taller than its viewport can only be revealed a viewport at a time.
+    pub(crate) fn visible_accessibility_bounds(viewport: Rect, control: Rect) -> Option<Rect> {
+        let visible = viewport.intersection(control)?;
+        let tall_row_revealed = control.size.height > viewport.size.height
+            && visible.size.height == viewport.size.height
+            && visible.size.width == control.size.width;
+        (visible == control || tall_row_revealed).then_some(visible)
+    }
+
+    /// Report accessible targets with bounds that fit inside the visible area.
     pub(crate) fn with_accessibility_clip(&mut self, bounds: Rect, paint: impl FnOnce(&mut Self)) {
         let existing = self.accessibility_nodes.as_ref().map_or(0, |nodes| nodes.len());
         paint(self);
         if let Some(nodes) = self.accessibility_nodes.as_deref_mut() {
             let mut index = 0;
-            nodes.retain(|node| {
+            nodes.retain_mut(|node| {
                 index += 1;
-                index <= existing || bounds.intersection(node.bounds) == Some(node.bounds)
+                if index <= existing {
+                    return true;
+                }
+                let Some(visible) = Self::visible_accessibility_bounds(bounds, node.bounds) else {
+                    return false;
+                };
+                node.bounds = visible;
+                true
             });
         }
     }

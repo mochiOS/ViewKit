@@ -252,6 +252,18 @@ impl View for MenuItem {
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
+        if self.frame.is_some()
+            && matches!(event, ViewEvent::KeyboardFocusRequested { .. })
+            && context.keyboard_focus_identity() == Some(self.interaction.identity())
+        {
+            // The dispatcher identifies the visible slice of a tall item.
+            // Route focus to the same button using its full layout bounds.
+            return self.button(context.theme).handle_event(
+                bounds,
+                &ViewEvent::KeyboardFocusRequested { bounds: Some(bounds) },
+                context,
+            );
+        }
         self.button(context.theme)
             .handle_event(bounds, event, context)
     }
@@ -265,8 +277,7 @@ struct MenuFocus {
 impl MenuFocus {
     fn visible_in(&self, viewport: Rect) -> bool {
         self.frame.as_ref().is_none_or(|frame| {
-            let frame = frame.get();
-            viewport.intersection(frame) == Some(frame)
+            PaintContext::visible_accessibility_bounds(viewport, frame.get()).is_some()
         })
     }
 }
@@ -651,6 +662,72 @@ mod compact_tests {
         dispatcher.dispatch(&menu, bounds, &PlatformEvent::PointerMoved { x: 100.0, y: 80.0 }, &mut input);
         dispatcher.dispatch(&menu, bounds, &PlatformEvent::Scroll { delta_x: 0.0, delta_y: -5000.0 }, &mut input);
         assert!(paint().iter().any(|node| node.label.as_deref() == Some("Item 1")));
+    }
+
+    #[test]
+    fn oversized_zoomed_item_can_be_focused_and_activated() {
+        use crate::draw_command::DisplayList;
+        use crate::event::EventDispatcher;
+        use crate::platform::PlatformEvent;
+
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            for compact in [false, true] {
+                let first = ButtonInteractionState::new();
+                let long = ButtonInteractionState::new();
+                let label = "アプリケーションの詳細な設定を確認してから開きます。".repeat(12);
+                let selected = Rc::new(Cell::new(false));
+                let target = Rc::clone(&selected);
+                let menu = Menu::new().scrollable();
+                let menu = if compact { menu.compact() } else { menu };
+                let menu = menu
+                    .item(MenuItem::with_interaction("Back", first.clone()))
+                    .item(MenuItem::new("利用不可").enabled(false))
+                    .item(MenuItem::with_interaction(&label, long.clone())
+                        .on_select(move || target.set(true)));
+                let bounds = Rect::new(20.0, 20.0, 220.0, 135.0);
+                let paint = || {
+                    let mut display = DisplayList::new();
+                    let mut text = TextMeasurer::new();
+                    text.set_font_scale(24.0 / 13.0);
+                    let mut nodes = Vec::new();
+                    menu.paint(bounds, &mut PaintContext::new(
+                        &mut display, &theme, &theme.typography, &mut text,
+                    ).with_accessibility_nodes(&mut nodes));
+                    nodes
+                };
+                let mut text = TextMeasurer::new();
+                text.set_font_scale(24.0 / 13.0);
+                let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+                let mut dispatcher = EventDispatcher::new();
+                let press = |key| PlatformEvent::KeyPressed { key, modifiers: KeyModifiers::default() };
+                dispatcher.dispatch(&menu, bounds, &PlatformEvent::Focused(true), &mut context);
+                let nodes = paint();
+                dispatcher.set_accessibility_nodes(&nodes);
+                assert!(menu.enabled_items.last().unwrap().frame.as_ref().unwrap().get().size.height
+                    > bounds.size.height, "fixture menu item must be taller than its viewport");
+                assert!(!nodes.iter().any(|node| node.identity == Some(long.identity())));
+
+                for (key, expect_long) in [(Key::End, true), (Key::ArrowUp, false), (Key::ArrowDown, true)] {
+                    assert!(dispatcher.dispatch(&menu, bounds, &press(key), &mut context).is_consumed());
+                    let nodes = paint();
+                    dispatcher.set_accessibility_nodes(&nodes);
+                    dispatcher.deliver_pending_keyboard_focus(&menu, bounds, &mut context);
+                    if expect_long {
+                        let node = nodes.iter().find(|node| node.identity == Some(long.identity()))
+                            .expect("oversized visible menu item was dropped from the keyboard focus order");
+                        assert_eq!(node.bounds.size.height, bounds.size.height);
+                        assert_eq!(bounds.intersection(node.bounds), Some(node.bounds));
+                        assert_eq!(node.label.as_deref(), Some(label.as_str()));
+                        assert!(long.is_focused());
+                    } else {
+                        assert!(first.is_focused());
+                        assert!(!long.is_focused());
+                    }
+                }
+                assert!(dispatcher.dispatch(&menu, bounds, &press(Key::Enter), &mut context).is_consumed());
+                assert!(selected.get());
+            }
+        }
     }
 
     #[test]
