@@ -430,6 +430,9 @@ impl<Sidebar, Detail> NavigationSplitView<Sidebar, Detail> {
                     Key::Home => minimum,
                     Key::End => maximum,
                     Key::Enter => {
+                        if context.is_repeated_activation() {
+                            return EventResult::Consumed;
+                        }
                         if width > minimum {
                             interaction.restore_width.set(Some(width));
                             minimum
@@ -901,10 +904,21 @@ mod tests {
             }
             let adjusted = 240.0 + theme.spacing.medium * sign;
             assert_eq!(state.preferred_width(), Some(adjusted));
+            let enter_released = PlatformEvent::KeyReleased {
+                key: Key::Enter,
+                modifiers: KeyModifiers::default(),
+            };
             dispatcher.dispatch(&view, bounds, &keyboard(Key::Enter), &mut context);
             assert_eq!(state.preferred_width(), Some(160.0));
+            assert!(dispatcher.dispatch(&view, bounds, &keyboard(Key::Enter), &mut context).is_consumed());
+            assert_eq!(
+                state.preferred_width(), Some(160.0),
+                "holding Enter reopened the collapsed pane",
+            );
+            dispatcher.dispatch(&view, bounds, &enter_released, &mut context);
             dispatcher.dispatch(&view, bounds, &keyboard(Key::Enter), &mut context);
             assert_eq!(state.preferred_width(), Some(adjusted));
+            dispatcher.dispatch(&view, bounds, &enter_released, &mut context);
             dispatcher.dispatch(&view, bounds, &keyboard(Key::End), &mut context);
             assert_eq!(view.content_regions(narrow, &theme).2.size.width, 420.0);
             assert_eq!(view.content_regions(bounds, &theme).0.size.width, 340.0);
