@@ -314,3 +314,64 @@ fn live_binding_notifies_dependent_views_on_edit_and_clear() {
     assert!(take_state_changed(), "clearing the query must invalidate dependent views");
     assert!(interaction.is_focused());
 }
+
+#[test]
+fn ime_confirmation_does_not_submit_with_the_same_held_enter() {
+    use crate::event::EventDispatcher;
+    use crate::platform::{KeyModifiers, PlatformEvent};
+    use std::cell::Cell;
+
+    for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+        let interaction = TextFieldInteractionState::new();
+        interaction.inner.borrow_mut().input_method.enabled_override = Some(true);
+        let submits = Rc::new(Cell::new(0));
+        let submitted = Rc::clone(&submits);
+        let field = TextField::with_interaction(interaction.clone())
+            .on_submit(move || submitted.set(submitted.get() + 1));
+        let bounds = Rect::new(0.0, 0.0, 300.0, 56.0);
+        let mut text = TextMeasurer::new();
+        let mut nodes = Vec::new();
+        let mut display = DisplayList::new();
+        field.paint(
+            bounds,
+            &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                .with_accessibility_nodes(&mut nodes),
+        );
+        let mut context = EventContext::new(&theme, &theme.typography, &mut text);
+        let mut events = EventDispatcher::new();
+        events.dispatch(&field, bounds, &PlatformEvent::Focused(true), &mut context);
+        events.set_accessibility_nodes(&nodes);
+        let modifiers = KeyModifiers::default();
+        events.dispatch(
+            &field,
+            bounds,
+            &PlatformEvent::KeyPressed { key: Key::Tab, modifiers },
+            &mut context,
+        );
+        assert!(interaction.is_focused());
+        for input in ["k", "a", "n", "a"] {
+            let text = PlatformEvent::TextInput { text: input.into() };
+            assert!(events.dispatch(&field, bounds, &text, &mut context).is_consumed());
+        }
+        assert_eq!(interaction.value(), "かな");
+        assert!(interaction.inner.borrow().input_method.marked_range().is_some());
+
+        let enter = PlatformEvent::KeyPressed { key: Key::Enter, modifiers };
+        let release = PlatformEvent::KeyReleased { key: Key::Enter, modifiers };
+        let newline = PlatformEvent::TextInput { text: "\n".into() };
+        assert!(events.dispatch(&field, bounds, &enter, &mut context).is_consumed());
+        events.dispatch(&field, bounds, &newline, &mut context);
+        assert!(interaction.inner.borrow().input_method.marked_range().is_none());
+        assert_eq!(submits.get(), 0);
+        assert!(events.dispatch(&field, bounds, &enter, &mut context).is_consumed());
+        events.dispatch(&field, bounds, &newline, &mut context);
+        assert_eq!(submits.get(), 0, "holding Enter submitted the newly confirmed input");
+        assert_eq!(interaction.value(), "かな");
+
+        events.dispatch(&field, bounds, &release, &mut context);
+        assert!(events.dispatch(&field, bounds, &enter, &mut context).is_consumed());
+        events.dispatch(&field, bounds, &newline, &mut context);
+        assert_eq!(submits.get(), 1);
+        assert_eq!(interaction.value(), "かな");
+    }
+}

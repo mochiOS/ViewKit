@@ -179,16 +179,21 @@ mod tests {
             },
             &mut context,
         );
-        bar.handle_event(
-            bounds,
-            &ViewEvent::KeyPressed {
-                key: Key::Enter,
-                modifiers: KeyModifiers::default(),
-            },
-            &mut context,
-        );
+        use crate::event::EventDispatcher;
+        use crate::platform::PlatformEvent;
+
+        let mut events = EventDispatcher::new();
+        let modifiers = KeyModifiers::default();
+        let enter = PlatformEvent::KeyPressed { key: Key::Enter, modifiers };
+        let release = PlatformEvent::KeyReleased { key: Key::Enter, modifiers };
+        assert!(events.dispatch(&bar, bounds, &enter, &mut context).is_consumed());
         assert_eq!(value.get(), "設定");
         assert_eq!(submits.get(), 1);
+        assert!(events.dispatch(&bar, bounds, &enter, &mut context).is_consumed());
+        assert_eq!(submits.get(), 1, "holding Enter repeated the search action");
+        events.dispatch(&bar, bounds, &release, &mut context);
+        assert!(events.dispatch(&bar, bounds, &enter, &mut context).is_consumed());
+        assert_eq!(submits.get(), 2);
         let disabled = bar.enabled(false);
         assert_eq!(
             disabled.handle_event(
