@@ -240,8 +240,10 @@ impl Switch {
                 key: crate::platform::Key::Enter | crate::platform::Key::Space,
                 ..
             } if self.interaction_state.button.is_focused() => {
-                self.start_toggle();
-                context.request_redraw_in(bounds.expanded(16.0));
+                if !context.is_repeated_activation() {
+                    self.start_toggle();
+                    context.request_redraw_in(bounds.expanded(16.0));
+                }
                 EventResult::Consumed
             }
 

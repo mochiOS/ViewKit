@@ -1085,6 +1085,9 @@ impl View for Button {
                 key: Key::Enter | Key::Space,
                 ..
             } if self.interaction.inner.borrow().focused => {
+                if context.is_repeated_activation() {
+                    return EventResult::Consumed;
+                }
                 self.interaction.inner.borrow_mut().clicked = true;
                 if let Some(callback) = self.on_click.as_ref() {
                     (callback.borrow_mut())();

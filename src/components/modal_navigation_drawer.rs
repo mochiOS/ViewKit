@@ -893,11 +893,16 @@ mod tests {
                 key,
                 modifiers: KeyModifiers::default(),
             };
+            let release = |key| PlatformEvent::KeyReleased {
+                key,
+                modifiers: KeyModifiers::default(),
+            };
             {
                 let mut events = EventContext::new(&theme, &theme.typography, &mut text);
                 dispatch.dispatch(&rail, bounds, &PlatformEvent::Focused(true), &mut events);
                 dispatch.set_accessibility_nodes(&nodes);
                 dispatch.dispatch(&rail, bounds, &keyboard(Key::Tab), &mut events);
+                dispatch.dispatch(&rail, bounds, &release(Key::Tab), &mut events);
                 dispatch.dispatch(&rail, bounds, &keyboard(Key::Enter), &mut events);
             }
             assert!(state.is_expanded());
@@ -924,9 +929,16 @@ mod tests {
                 DrawCommand::FillRect { rect, color } if *rect == bounds && *color == Color::BLACK.with_alpha(82))));
             dispatch.set_accessibility_nodes(&nodes);
             let mut events = EventContext::new(&theme, &theme.typography, &mut text);
-            for key in [Key::Tab, Key::Tab, Key::Enter] {
-                dispatch.dispatch(&rail, bounds, &keyboard(key), &mut events);
+            for _ in 0..2 {
+                dispatch.dispatch(&rail, bounds, &keyboard(Key::Tab), &mut events);
+                dispatch.dispatch(&rail, bounds, &release(Key::Tab), &mut events);
             }
+            dispatch.dispatch(&rail, bounds, &keyboard(Key::Enter), &mut events);
+            assert_eq!(selection.get(), 0, "held Enter must not activate the newly focused destination");
+            assert!(state.is_expanded());
+            dispatch.dispatch(&rail, bounds, &release(Key::Enter), &mut events);
+            dispatch.dispatch(&rail, bounds, &keyboard(Key::Enter), &mut events);
+            dispatch.dispatch(&rail, bounds, &release(Key::Enter), &mut events);
             assert_eq!(selection.get(), 1);
             assert!(!state.is_expanded());
             assert_eq!(body_clicks.get(), 0);

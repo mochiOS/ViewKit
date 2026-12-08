@@ -339,6 +339,7 @@ pub struct EventContext<'a> {
     keyboard_capture_request: Option<bool>,
     focus_visible: bool,
     modifiers: KeyModifiers,
+    repeated_activation: bool,
     pointer_press_intercepted: bool,
     touch_scroll_axes: TouchScrollAxes,
     deferred_touch_tap: bool,
@@ -444,6 +445,7 @@ impl<'a> EventContext<'a> {
             keyboard_capture_request: None,
             focus_visible: true,
             modifiers: KeyModifiers::default(),
+            repeated_activation: false,
             pointer_press_intercepted: false,
             touch_scroll_axes: TouchScrollAxes::default(),
             deferred_touch_tap: false,
@@ -498,6 +500,10 @@ impl<'a> EventContext<'a> {
     }
 
     /// Current keyboard modifiers, also available during pointer interactions.
+    pub(crate) fn is_repeated_activation(&self) -> bool {
+        self.repeated_activation
+    }
+
     pub fn modifiers(&self) -> KeyModifiers {
         self.modifiers
     }
@@ -675,6 +681,8 @@ pub struct EventDispatcher {
     window_focused: bool,
     focus_visible: bool,
     modifiers: KeyModifiers,
+    enter_held: bool,
+    space_held: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -928,6 +936,26 @@ impl EventDispatcher {
         event: &PlatformEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
+        // Keep repeats available to editors and navigation. Action controls can
+        // ignore a repeated activation even if focus has moved since the press.
+        context.repeated_activation = match event {
+            PlatformEvent::KeyPressed { key: Key::Enter, .. } => {
+                std::mem::replace(&mut self.enter_held, true)
+            }
+            PlatformEvent::KeyPressed { key: Key::Space, .. } => {
+                std::mem::replace(&mut self.space_held, true)
+            }
+            _ => false,
+        };
+        match event {
+            PlatformEvent::KeyReleased { key: Key::Enter, .. } => self.enter_held = false,
+            PlatformEvent::KeyReleased { key: Key::Space, .. } => self.space_held = false,
+            PlatformEvent::Focused(false) => {
+                self.enter_held = false;
+                self.space_held = false;
+            }
+            _ => {}
+        }
         if let PlatformEvent::Touch { id, phase, x, y } = event {
             return self.dispatch_touch(root, bounds, *id, *phase, Point::new(*x, *y), context);
         }
@@ -1219,6 +1247,63 @@ mod tests {
     use crate::typography::TextMeasurer;
     use crate::view::{PaintContext, View};
     use std::cell::Cell;
+
+    #[test]
+    fn selection_ignores_held_activation_keys_until_release() {
+        use crate::components::{Checkbox, Switch};
+        use crate::platform::{Key, KeyModifiers};
+        use crate::state::State;
+
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
+            for key in [Key::Space, Key::Enter] {
+                let checkbox_value = State::new(false);
+                let switch_value = State::new(false);
+                let controls: [(Box<dyn View>, &State<bool>, AccessibilityRole); 2] = [
+                    (
+                        Box::new(Checkbox::new(checkbox_value.binding()).label("Show hidden files")),
+                        &checkbox_value,
+                        AccessibilityRole::Checkbox,
+                    ),
+                    (
+                        Box::new(Switch::new(switch_value.binding()).label("Reduce motion")),
+                        &switch_value,
+                        AccessibilityRole::Switch,
+                    ),
+                ];
+                for (control, value, role) in controls {
+                    let bounds = Rect::new(0.0, 0.0, 260.0, 48.0);
+                    let mut node = AccessibilityNode::new(role, bounds);
+                    node.focusable = true;
+                    let mut dispatcher = EventDispatcher::new();
+                    dispatcher.set_accessibility_nodes(&[node]);
+                    let mut measurer = TextMeasurer::new();
+                    let mut context = EventContext::new(&theme, &theme.typography, &mut measurer);
+                    let modifiers = KeyModifiers::default();
+                    let press = PlatformEvent::KeyPressed { key, modifiers };
+                    let release = PlatformEvent::KeyReleased { key, modifiers };
+                    let tab = PlatformEvent::KeyPressed { key: Key::Tab, modifiers };
+                    let mut dispatch = |event: &PlatformEvent| {
+                        dispatcher.dispatch(control.as_ref(), bounds, event, &mut context)
+                    };
+
+                    dispatch(&PlatformEvent::Focused(true));
+                    dispatch(&tab);
+                    assert!(dispatch(&press).is_consumed(), "{role:?}, {key:?}");
+                    assert!(value.get(), "{role:?}, {key:?} must activate on the first press");
+                    assert!(dispatch(&press).is_consumed(), "{role:?}, repeated {key:?}");
+                    assert!(value.get(), "{role:?}, held {key:?} must not change the value");
+                    dispatch(&release);
+                    dispatch(&press);
+                    assert!(!value.get(), "{role:?}, {key:?} must work after release");
+                    dispatch(&PlatformEvent::Focused(false));
+                    dispatch(&PlatformEvent::Focused(true));
+                    dispatch(&tab);
+                    dispatch(&press);
+                    assert!(value.get(), "{role:?}, focus loss must clear held keys");
+                }
+            }
+        }
+    }
 
     #[test]
     fn touch_cancellation_never_clicks_and_secondary_contacts_do_not_emulate_a_mouse() {
