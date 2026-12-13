@@ -1002,7 +1002,11 @@ where
                         }
                     }
                 } else {
-                    let _ = syscall::call0(syscall::SyscallNumber::ThreadYield);
+                    // Multiple windows and scheduled redraws need a bounded
+                    // wait. Do not continuously poll the mailbox and clock.
+                    if syscall::call1(syscall::SyscallNumber::Sleep, 1).is_err() {
+                        let _ = syscall::call0(syscall::SyscallNumber::ThreadYield);
+                    }
                 }
             }
         }

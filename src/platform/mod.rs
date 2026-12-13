@@ -1,3 +1,5 @@
+#[cfg(any(test, target_os = "mochios"))]
+mod clip_mask;
 pub mod clipboard;
 mod event;
 mod font;

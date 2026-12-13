@@ -642,7 +642,29 @@ fn blit_image(
     let opacity = (opacity * 255.0).round().clamp(0.0, 255.0) as u32;
     let clip_data = clip.map(Mask::data);
     let target_data = target.data_mut();
+    // At 1:1 integer coordinates the bilinear weights select a single texel.
+    // Keep half-pixel products exactly representable in the sampler's f32 math.
+    let direct = opacity == 255
+        && x.fract() == 0.0 && y.fract() == 0.0
+        && width == source_width as f32 && height == source_height as f32
+        && source_width <= 2048 && source_height <= 2048
+        && target_width <= 8192 && target_height <= 8192
+        && sampling != ImageSampling::Bicubic;
     for target_y in top..bottom {
+        if direct {
+            let count = right - left;
+            let dst = target_y * target_width + left;
+            let src = (target_y as f32 - y) as usize * source_width + (left as f32 - x) as usize;
+            let mask_opaque = clip_data.is_none_or(|m| m[dst..dst + count].iter().all(|&a| a == 255));
+            if mask_opaque {
+                if let Some(row) = source.get(src * 4..(src + count) * 4) {
+                    if row.chunks_exact(4).all(|p| p[3] == 255) {
+                        target_data[dst * 4..(dst + count) * 4].copy_from_slice(row);
+                        continue;
+                    }
+                }
+            }
+        }
         let source_y = ((target_y as f32 + 0.5 - y) * source_height as f32 / height - 0.5)
             .clamp(0.0, source_height.saturating_sub(1) as f32);
         for target_x in left..right {
@@ -1089,8 +1111,13 @@ fn configure_clip_mask(
     height: u32,
     transform: Transform,
 ) -> Result<(), MochiOsBackendError> {
-    let path = to_skia_rect(rect).map(PathBuilder::from_rect);
-    configure_path_clip_mask(masks, index, path, previous, width, height, transform)
+    let (mask, parent) = clip_target(masks, index, previous, width, height)?;
+    if let Some(rect) = to_skia_rect(rect) {
+        super::super::clip_mask::clip_rect(mask, parent, rect, transform);
+    } else {
+        mask.clear();
+    }
+    Ok(())
 }
 
 fn configure_rounded_clip_mask(
@@ -1116,6 +1143,22 @@ fn configure_path_clip_mask(
     height: u32,
     transform: Transform,
 ) -> Result<(), MochiOsBackendError> {
+    let (mask, parent) = clip_target(masks, index, previous, width, height)?;
+    if let Some(path) = path {
+        super::super::clip_mask::clip_path(mask, parent, &path, transform);
+    } else {
+        mask.clear();
+    }
+    Ok(())
+}
+
+fn clip_target(
+    masks: &mut Vec<Mask>,
+    index: usize,
+    previous: Option<usize>,
+    width: u32,
+    height: u32,
+) -> Result<(&mut Mask, Option<&Mask>), MochiOsBackendError> {
     while masks.len() <= index {
         masks.push(Mask::new(width, height).ok_or(MochiOsBackendError::InvalidWindowSize)?);
     }
@@ -1123,31 +1166,15 @@ fn configure_path_clip_mask(
         masks[index] = Mask::new(width, height).ok_or(MochiOsBackendError::InvalidWindowSize)?;
     }
 
-    let has_previous = previous.is_some();
-    if let Some(previous) = previous {
-        if previous >= index {
-            return Err(MochiOsBackendError::InvalidWindowSize);
+    let (before, current) = masks.split_at_mut(index);
+    let parent = match previous {
+        Some(i) if i < index && before[i].width() == width && before[i].height() == height => {
+            Some(&before[i])
         }
-        let (before, current) = masks.split_at_mut(index);
-        current[0]
-            .data_mut()
-            .copy_from_slice(before[previous].data());
-    }
-    let mask = &mut masks[index];
-
-    let Some(path) = path else {
-        mask.clear();
-        return Ok(());
+        Some(_) => return Err(MochiOsBackendError::InvalidWindowSize),
+        None => None,
     };
-
-    if has_previous {
-        mask.intersect_path(&path, FillRule::Winding, true, transform);
-    } else {
-        mask.clear();
-        mask.fill_path(&path, FillRule::Winding, true, transform);
-    }
-
-    Ok(())
+    Ok((&mut current[0], parent))
 }
 
 fn solid_paint(color: Color) -> Paint<'static> {
