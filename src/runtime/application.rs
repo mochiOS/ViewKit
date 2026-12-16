@@ -52,10 +52,7 @@ enum WindowRequest {
         id: WindowId,
         title: String,
         message: String,
-        labels: DocumentConfirmationLabels,
-        on_save: Box<dyn FnOnce()>,
-        on_discard: Box<dyn FnOnce()>,
-        on_cancel: Box<dyn FnOnce()>,
+        actions: Vec<RuntimeDialogAction>,
     },
     Close(WindowId),
     RequestClose(WindowId),
@@ -149,17 +146,50 @@ pub fn request_document_confirmation_window_with_labels(
     on_discard: impl FnOnce() + 'static,
     on_cancel: impl FnOnce() + 'static,
 ) -> WindowId {
+    queue_confirmation(
+        title.into(),
+        message.into(),
+        vec![
+            RuntimeDialogAction::new(labels.cancel, false, on_cancel),
+            RuntimeDialogAction::new(labels.discard, false, on_discard),
+            RuntimeDialogAction::new(labels.save, true, on_save),
+        ],
+    )
+}
+
+/// Requests a two-action warning. Enter confirms, Escape and closing cancel.
+/// The selected callback runs once after the native window closes.
+pub fn request_confirmation_window(
+    title: impl Into<String>,
+    message: impl Into<String>,
+    confirm: impl Into<String>,
+    cancel: impl Into<String>,
+    on_confirm: impl FnOnce() + 'static,
+    on_cancel: impl FnOnce() + 'static,
+) -> WindowId {
+    queue_confirmation(
+        title.into(),
+        message.into(),
+        vec![
+            RuntimeDialogAction::new(cancel.into(), false, on_cancel),
+            RuntimeDialogAction::new(confirm.into(), true, on_confirm),
+        ],
+    )
+}
+
+fn queue_confirmation(
+    title: String,
+    message: String,
+    actions: Vec<RuntimeDialogAction>,
+) -> WindowId {
     let raw = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed).max(2);
     let id = WindowId::from_raw(raw).expect("allocated window IDs are non-zero");
     WINDOW_REQUESTS.with(|requests| {
         requests.borrow_mut().push(WindowRequest::Confirmation {
             id,
-            title: title.into(),
-            message: message.into(),
-            labels,
-            on_save: Box::new(on_save),
-            on_discard: Box::new(on_discard),
-            on_cancel: Box::new(on_cancel),
+            title,
+            message,
+            actions,
         });
     });
     id
@@ -253,6 +283,16 @@ struct RuntimeDialogAction {
     label: String,
     prominent: bool,
     callback: Option<Box<dyn FnOnce()>>,
+}
+
+impl RuntimeDialogAction {
+    fn new(label: String, prominent: bool, callback: impl FnOnce() + 'static) -> Self {
+        Self {
+            label,
+            prominent,
+            callback: Some(Box::new(callback)),
+        }
+    }
 }
 
 fn runtime_alert_view(
@@ -390,30 +430,10 @@ impl<Body> WindowRuntime<Body> {
     fn new_confirmation(
         title: String,
         message: String,
-        labels: DocumentConfirmationLabels,
-        on_save: Box<dyn FnOnce()>,
-        on_discard: Box<dyn FnOnce()>,
-        on_cancel: Box<dyn FnOnce()>,
+        actions: Vec<RuntimeDialogAction>,
         appearance: &AppearanceSettings,
     ) -> Self {
         let mut window = Self::new(title.clone(), appearance);
-        let actions = vec![
-            RuntimeDialogAction {
-                label: labels.cancel,
-                prominent: false,
-                callback: Some(on_cancel),
-            },
-            RuntimeDialogAction {
-                label: labels.discard,
-                prominent: false,
-                callback: Some(on_discard),
-            },
-            RuntimeDialogAction {
-                label: labels.save,
-                prominent: true,
-                callback: Some(on_save),
-            },
-        ];
         let selected_action = Rc::new(Cell::new(None));
         let view = runtime_alert_view(
             &title,
@@ -801,10 +821,7 @@ where
                     id,
                     title,
                     message,
-                    labels,
-                    on_save,
-                    on_discard,
-                    on_cancel,
+                    actions,
                 } => {
                     let window_title = title.clone();
                     self.windows.insert(
@@ -812,10 +829,7 @@ where
                         WindowRuntime::new_confirmation(
                             title,
                             message,
-                            labels,
-                            on_save,
-                            on_discard,
-                            on_cancel,
+                            actions,
                             &self.appearance,
                         ),
                     );
@@ -2142,6 +2156,51 @@ mod tests {
         assert!(!runtime.windows.contains_key(&alert));
         assert_eq!(main_window(), Some(WindowId::PRIMARY));
         reset_exit_request();
+    }
+
+    #[test]
+    fn warning_requires_confirmation_and_cancels_on_escape_or_close() {
+        for key in [None, Some(Key::Escape), Some(Key::Enter)] {
+            reset_exit_request();
+            let mut runtime = ApplicationRuntime::new(PaintMutationApp {
+                state: State::new(false),
+                builds: Rc::new(Cell::new(0)),
+            });
+            let result = Rc::new(RefCell::new(Vec::new()));
+            let accepted = Rc::clone(&result);
+            let cancelled = Rc::clone(&result);
+            let id = request_confirmation_window(
+                "開発中のデザイン",
+                "切り替えますか？",
+                "切り替える",
+                "キャンセル",
+                move || accepted.borrow_mut().push(true),
+                move || cancelled.borrow_mut().push(false),
+            );
+            let _ = runtime.take_window_commands();
+            let dialog = runtime.windows[&id].alert.as_ref().unwrap();
+            assert_eq!(dialog.actions.len(), 2);
+            assert_eq!(dialog.actions[0].label, "キャンセル");
+            assert_eq!(dialog.actions[1].label, "切り替える");
+            let accepted = key == Some(Key::Enter);
+            if let Some(key) = key {
+                runtime.handle_alert_event(
+                    id,
+                    &PlatformEvent::KeyPressed {
+                        key,
+                        modifiers: crate::platform::KeyModifiers::default(),
+                    },
+                    &TestWindow(id),
+                );
+            } else {
+                assert!(runtime.should_close_window(&TestWindow(id)));
+            }
+            assert!(result.borrow().is_empty());
+            let _ = runtime.take_window_commands();
+            let _ = runtime.take_window_commands();
+            assert_eq!(*result.borrow(), [accepted]);
+            reset_exit_request();
+        }
     }
 
     #[test]

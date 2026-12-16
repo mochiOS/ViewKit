@@ -553,7 +553,13 @@ mod input_contract_tests {
 
     #[test]
     fn picker_elides_before_its_indicator_and_dims_the_disabled_indicator() {
-        for theme in [Theme::LIGHT, Theme::DARK] {
+        use crate::components::SymbolSet;
+        for theme in [
+            Theme::LIGHT,
+            Theme::DARK,
+            Theme::LIGHT.with_symbols(SymbolSet::VkSymbols),
+            Theme::DARK.with_symbols(SymbolSet::VkSymbols),
+        ] {
             for width in [10., 80., 200.] {
                 let picker =
                     Picker::new("A long value that does not fit in this picker").enabled(false);
@@ -567,8 +573,8 @@ mod input_contract_tests {
                             command.bounds.origin.x + command.bounds.size.width
                                 <= bounds.origin.x + width
                         );
-                        // VK Symbols centers visible artwork, not the SVG canvas.
-                        let svg = SymbolName::ChevronDown.svg().unwrap();
+                        // Each family has a distinct optical center.
+                        let svg = theme.symbols.resolve(SymbolName::ChevronDown).unwrap();
                         let ink = svg.content_bounds();
                         let center = command.bounds.origin.y
                             + (ink.y + ink.height / 2.) * command.bounds.size.height / svg.height();

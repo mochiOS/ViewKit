@@ -224,6 +224,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn omochi_and_material_symbols_are_the_system_defaults() {
+        assert_eq!(DesignSystem::default(), DesignSystem::Omochi);
+        assert_eq!(SymbolSet::default(), SymbolSet::MaterialSymbols);
+        assert_eq!(Theme::DEFAULT, AppearanceSettings::default().theme());
+        for (mode, expected) in [(0, Theme::LIGHT), (1, Theme::DARK), (2, Theme::LIGHT)] {
+            let settings = AppearanceSettings::parse(&format!("appearance={mode}\nsymbols=default\n"));
+            let theme = settings.theme();
+            assert_eq!(theme, expected);
+            assert_eq!(theme.design_system, DesignSystem::Omochi);
+            assert_eq!(theme.button_design, ButtonDesign::Omochi);
+            assert_eq!(theme.symbols, SymbolSet::MaterialSymbols);
+        }
+        let saved = AppearanceSettings::parse("design_system=material3-expressive\n");
+        assert_eq!(saved.theme(), Theme::MATERIAL_LIGHT);
+    }
+
+    #[test]
     fn parses_persisted_appearance_values() {
         let settings = AppearanceSettings::parse(
             "appearance=1\naccent=4\nwallpaper=/wall.png\nui_scale=1.5\nfont_size=18\n",
@@ -231,7 +248,7 @@ mod tests {
 
         assert_eq!(
             settings.theme(),
-            Theme::MATERIAL_DARK.with_accent(accent_color(4).unwrap())
+            Theme::DARK.with_accent(accent_color(4).unwrap())
         );
         assert_eq!(settings.wallpaper, "/wall.png");
         assert_eq!(settings.ui_scale(), 1.5);
@@ -241,9 +258,9 @@ mod tests {
     #[test]
     fn malformed_values_fall_back_or_clamp() {
         let settings =
-            AppearanceSettings::parse("appearance=9\naccent=invalid\nui_scale=8\nfont_size=2\n");
+            AppearanceSettings::parse("appearance=9\ndesign_system=invalid\nsymbols=invalid\naccent=invalid\nui_scale=8\nfont_size=2\n");
 
-        assert_eq!(settings.theme(), Theme::MATERIAL_LIGHT);
+        assert_eq!(settings.theme(), Theme::DEFAULT);
         assert_eq!(settings.ui_scale(), 2.0);
         assert_eq!(settings.font_scale(), 10.0 / DEFAULT_FONT_SIZE);
     }
@@ -258,7 +275,7 @@ mod tests {
 
     #[test]
     fn providers_are_independent_from_theme_and_each_other() {
-        let settings = AppearanceSettings::parse("appearance=1\nsymbols=vk\n");
+        let settings = AppearanceSettings::parse("appearance=1\ndesign_system=material3-expressive\nsymbols=vk\n");
         assert_eq!(settings.theme(), Theme::MATERIAL_DARK.with_symbols(SymbolSet::VkSymbols));
 
         let settings = AppearanceSettings::parse(

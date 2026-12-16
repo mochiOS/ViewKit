@@ -118,7 +118,10 @@ impl Theme {
     pub fn dock_theme_for_backdrop(&self, wallpaper: Color) -> Self {
         match self.design_system {
             DesignSystem::Material3Expressive => *self,
-            DesignSystem::Omochi => self.design_system.theme(wallpaper.readable_foreground() == Color::WHITE),
+            DesignSystem::Omochi => self
+                .design_system
+                .theme(wallpaper.readable_foreground() == Color::WHITE)
+                .with_symbols(self.symbols),
         }
     }
 }
@@ -159,6 +162,8 @@ mod tests {
         for theme in [Theme::LIGHT, Theme::DARK] {
             assert_eq!(theme.dock_theme_for_backdrop(Color::WHITE), Theme::LIGHT);
             assert_eq!(theme.dock_theme_for_backdrop(Color::BLACK), Theme::DARK);
+            let custom = theme.with_symbols(crate::components::SymbolSet::VkSymbols);
+            assert_eq!(custom.dock_theme_for_backdrop(Color::BLACK).symbols, custom.symbols);
         }
     }
 }

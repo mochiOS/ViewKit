@@ -16,8 +16,8 @@ include!(concat!(env!("OUT_DIR"), "/symbols.rs"));
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SymbolSet {
-    #[default]
     VkSymbols,
+    #[default]
     MaterialSymbols,
 }
 

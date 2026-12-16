@@ -64,7 +64,7 @@ impl Theme {
         prominent_window_controls: false,
         show_button_boundaries: false,
         dark: false,
-        symbols: SymbolSet::VkSymbols,
+        symbols: SymbolSet::MaterialSymbols,
         button_design: ButtonDesign::Omochi,
         colors: colors_from_figma(FigmaTokens::LIGHT, false),
         typography: Typography::DEFAULT,
@@ -115,7 +115,7 @@ impl Theme {
         prominent_window_controls: false,
         show_button_boundaries: false,
         dark: true,
-        symbols: SymbolSet::VkSymbols,
+        symbols: SymbolSet::MaterialSymbols,
         button_design: ButtonDesign::Omochi,
         colors: colors_from_figma(FigmaTokens::DARK, true),
         typography: Typography::DEFAULT,
@@ -163,7 +163,7 @@ impl Theme {
     };
     pub const MATERIAL_LIGHT: Self = super::material3::theme(Self::LIGHT);
     pub const MATERIAL_DARK: Self = super::material3::theme(Self::DARK);
-    pub const DEFAULT: Self = Self::MATERIAL_LIGHT;
+    pub const DEFAULT: Self = Self::LIGHT;
 
     pub const fn is_dark(self) -> bool {
         self.dark

@@ -178,8 +178,8 @@ pub(crate) struct ModalRailTokens {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DesignSystem {
-    #[default]
     Material3Expressive,
+    #[default]
     Omochi,
 }
 

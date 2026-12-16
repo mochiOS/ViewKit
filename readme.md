@@ -82,8 +82,9 @@ keep these diagnostics disabled.
 ### Design and symbol providers
 
 The system appearance selects a `DesignSystem` before constructing a native
-application and reapplies it when appearance changes. Material 3 Expressive
-is the default. Omochi remains selectable. `Theme::with_symbols` can override
+application and reapplies it when appearance changes. The default is omochi
+with Material Symbols. Settings asks for confirmation before switching to the
+in-development Material 3 Expressive design. `Theme::with_symbols` can override
 the default symbol family independently. Explicit `Theme::LIGHT` and
 `Theme::DARK` retain the legacy appearance for existing callers.
 
@@ -98,7 +99,7 @@ let search = Button::new("Search").leading_symbol(SymbolName::Search);
 Run `cargo run --example design_providers` to compare the designs and symbols in
 light and dark. Both icon families resolve every public `SymbolName`.
 
-The desktop palette uses Material Color Utilities 0.3.0 with a muted blue seed
+The Material 3 desktop palette uses Material Color Utilities 0.3.0 with a muted blue seed
 and neutral grayscale surfaces. Spring parameters are based on the AndroidX
 Material 3 tokens at revision `66ea9cc404a424fed77dbc050d7e6d3143ec8a6f`. ViewKit maps
 type roles onto the system font stack and uses 28, 36 and 40 logical units for
