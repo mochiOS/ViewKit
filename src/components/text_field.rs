@@ -1968,6 +1968,10 @@ impl View for TextField {
                 if !self.interaction.is_focused() {
                     return EventResult::Ignored;
                 }
+                // A held Enter must not submit after confirming a composition.
+                if context.is_repeated_activation() {
+                    return EventResult::Consumed;
+                }
                 if !self.secure
                     && self
                         .interaction

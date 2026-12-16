@@ -48,7 +48,7 @@ pub(crate) struct InputMethodState {
     suppress: Option<char>,
     mode_indicator: Option<(bool, Instant)>,
     #[cfg(test)]
-    enabled_override: Option<bool>,
+    pub(super) enabled_override: Option<bool>,
 }
 
 impl InputMethodState {

@@ -322,19 +322,15 @@ impl View for Picker {
         let result = self
             .button(context.theme)
             .handle_event(bounds, event, context);
-        let activated = matches!(
-            event,
-            ViewEvent::KeyPressed {
-                key: Key::Enter | Key::Space,
-                ..
+        let activated = match event {
+            ViewEvent::KeyPressed { key: Key::Enter | Key::Space, .. } => {
+                !context.is_repeated_activation()
             }
-        ) || matches!(
-            event,
-            ViewEvent::PointerReleased {
-                position,
-                button: PointerButton::Primary,
-            } if bounds.contains(*position)
-        );
+            ViewEvent::PointerReleased { position, button: PointerButton::Primary } => {
+                bounds.contains(*position)
+            }
+            _ => false,
+        };
         if self.enabled && result.is_consumed() && activated {
             self.open_menu(bounds, context);
         }

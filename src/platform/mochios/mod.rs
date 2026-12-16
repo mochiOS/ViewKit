@@ -1549,6 +1549,16 @@ where
                 {
                     let event = crate::software_keyboard::software_key_event(key);
                     self.app.handle_event(event, &state.window);
+                    if key == '\n' {
+                        // A software keyboard tap sends no physical release.
+                        self.app.handle_event(
+                            PlatformEvent::KeyReleased {
+                                key: Key::Enter,
+                                modifiers: Default::default(),
+                            },
+                            &state.window,
+                        );
+                    }
                 }
             }
             mochios_viewkit_gpu_protocol::window_management::EVENT_TEXT_INPUT_CHANGED => {

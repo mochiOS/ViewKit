@@ -1115,6 +1115,9 @@ impl View for Tabs {
         ) && self.enabled
             && let Some(index) = self.items.iter().position(|item| item.enabled && item.interaction.is_focused())
         {
+            if context.is_repeated_activation() {
+                return EventResult::Consumed;
+            }
             if index != selected_index {
                 self.interaction_state.selection_motion.select(current_center, centers[index]);
                 self.interaction_state.selection_motion.publish_selection(
@@ -1208,10 +1211,13 @@ mod tests {
         for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
             for document in [false, true] {
                 let selected = State::new(10usize);
+                let activations = State::new(0);
+                let callback_count = activations.clone();
                 let tabs = Tabs::new(selected.binding())
                     .item(10, "Overview")
                     .disabled_item(20, "利用不可")
-                    .item(30, "結果");
+                    .item(30, "結果")
+                    .on_selected_activate(move || callback_count.set(callback_count.get() + 1));
                 let tabs = if document { tabs.document_style() } else { tabs };
                 let width = Tabs::width(&tabs, &theme);
                 let bounds = Rect::new(16., 20., width * 3., Tabs::height(&tabs, &theme));
@@ -1278,6 +1284,28 @@ mod tests {
                 assert!(send_key(&mut dispatcher, &mut text, Key::ArrowLeft, KeyModifiers::default()).is_consumed());
                 assert!(tabs.items[2].interaction.is_focused());
                 assert_eq!(selected.get(), 30);
+
+                for key in [Key::Enter, Key::Space] {
+                    activations.set(0);
+                    let modifiers = KeyModifiers::default();
+                    assert!(send_key(&mut dispatcher, &mut text, key, modifiers).is_consumed());
+                    assert_eq!(activations.get(), 1);
+                    assert!(send_key(&mut dispatcher, &mut text, key, modifiers).is_consumed());
+                    assert_eq!(
+                        activations.get(), 1,
+                        "a held activation key ran the selected tab action again",
+                    );
+                    dispatcher.dispatch(
+                        &tabs, bounds, &PlatformEvent::KeyReleased { key, modifiers },
+                        &mut EventContext::new(&theme, &theme.typography, &mut text),
+                    );
+                    assert!(send_key(&mut dispatcher, &mut text, key, modifiers).is_consumed());
+                    assert_eq!(activations.get(), 2);
+                    dispatcher.dispatch(
+                        &tabs, bounds, &PlatformEvent::KeyReleased { key, modifiers },
+                        &mut EventContext::new(&theme, &theme.typography, &mut text),
+                    );
+                }
             }
         }
     }
