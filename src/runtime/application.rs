@@ -677,9 +677,9 @@ where
         }
     }
 
-    fn invalidate_other_windows(&mut self, current: WindowId) {
+    fn invalidate_windows_except(&mut self, current: Option<WindowId>) {
         for (&id, state) in &mut self.windows {
-            if id == current {
+            if Some(id) == current {
                 continue;
             }
             state.root_invalid = true;
@@ -710,12 +710,7 @@ where
         if !crate::dispatch::drain() {
             return false;
         }
-        for (&id, state) in &mut self.windows {
-            state.root_invalid = true;
-            state.pending_redraw = RedrawRequest::Full;
-            self.pending_window_commands
-                .push(PlatformWindowCommand::Redraw { id });
-        }
+        self.invalidate_windows_except(None);
         true
     }
 
@@ -735,12 +730,7 @@ where
     fn handle_platform_message(&mut self, message: &[u8]) -> bool {
         let handled = self.app.handle_platform_message(message);
         if handled && take_state_changed() {
-            for (&id, state) in &mut self.windows {
-                state.root_invalid = true;
-                state.pending_redraw = RedrawRequest::Full;
-                self.pending_window_commands
-                    .push(PlatformWindowCommand::Redraw { id });
-            }
+            self.invalidate_windows_except(None);
         }
         handled
     }
@@ -754,12 +744,7 @@ where
             .app
             .handle_platform_message_with_handles(message, handles);
         if handled && take_state_changed() {
-            for (&id, state) in &mut self.windows {
-                state.root_invalid = true;
-                state.pending_redraw = RedrawRequest::Full;
-                self.pending_window_commands
-                    .push(PlatformWindowCommand::Redraw { id });
-            }
+            self.invalidate_windows_except(None);
         }
         handled
     }
@@ -772,9 +757,14 @@ where
         // A dialog action may open a blocking system panel. Run it only after
         // the backend has consumed the dialog's Close command and destroyed
         // its native surface.
-        if self.pending_window_commands.is_empty() {
+        if self.pending_window_commands.is_empty() && !self.deferred_dialog_callbacks.is_empty() {
             for callback in std::mem::take(&mut self.deferred_dialog_callbacks) {
                 callback();
+            }
+            // No input event follows a deferred action. Refresh the surviving
+            // windows so state changes also reach paint-driven autosave.
+            if take_state_changed() {
+                self.invalidate_windows_except(None);
             }
         }
         let requests =
@@ -1119,7 +1109,7 @@ where
 
         if state_changed {
             self.rebuild_root_with_redraw(window_id, viewport, redraw_request);
-            self.invalidate_other_windows(window_id);
+            self.invalidate_windows_except(Some(window_id));
         } else {
             state.pending_redraw = state.pending_redraw.merge(redraw_request);
         }
@@ -1146,7 +1136,7 @@ where
         self.ensure_root(window_id, viewport);
         if take_state_changed() {
             self.rebuild_root(window_id, viewport);
-            self.invalidate_other_windows(window_id);
+            self.invalidate_windows_except(Some(window_id));
         }
 
         let state = self
@@ -1306,12 +1296,7 @@ where
         }
         // A close guard may present an asynchronous confirmation. Rebuild it
         // without removing windows or spinning on the rejected quit request.
-        for (&id, state) in &mut self.windows {
-            state.root_invalid = true;
-            state.pending_redraw = RedrawRequest::Full;
-            self.pending_window_commands
-                .push(PlatformWindowCommand::Redraw { id });
-        }
+        self.invalidate_windows_except(None);
         false
     }
 
@@ -2162,8 +2147,9 @@ mod tests {
     fn warning_requires_confirmation_and_cancels_on_escape_or_close() {
         for key in [None, Some(Key::Escape), Some(Key::Enter)] {
             reset_exit_request();
+            let selection = State::new(false);
             let mut runtime = ApplicationRuntime::new(PaintMutationApp {
-                state: State::new(false),
+                state: selection.clone(),
                 builds: Rc::new(Cell::new(0)),
             });
             let result = Rc::new(RefCell::new(Vec::new()));
@@ -2174,7 +2160,10 @@ mod tests {
                 "切り替えますか？",
                 "切り替える",
                 "キャンセル",
-                move || accepted.borrow_mut().push(true),
+                move || {
+                    selection.set(true);
+                    accepted.borrow_mut().push(true);
+                },
                 move || cancelled.borrow_mut().push(false),
             );
             let _ = runtime.take_window_commands();
@@ -2196,8 +2185,15 @@ mod tests {
                 assert!(runtime.should_close_window(&TestWindow(id)));
             }
             assert!(result.borrow().is_empty());
-            let _ = runtime.take_window_commands();
-            let _ = runtime.take_window_commands();
+            let commands = runtime.take_window_commands();
+            let after_close = runtime.take_window_commands();
+            if accepted {
+                assert!(matches!(commands.as_slice(), [PlatformWindowCommand::Close { .. }]));
+                assert!(matches!(
+                    after_close.as_slice(),
+                    [PlatformWindowCommand::Redraw { id: WindowId::PRIMARY }]
+                ));
+            }
             assert_eq!(*result.borrow(), [accepted]);
             reset_exit_request();
         }
