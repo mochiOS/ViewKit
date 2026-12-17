@@ -36,7 +36,7 @@ cargo metadata \
     --manifest-path "$ROOT/Cargo.toml" \
     --format-version 1 \
     --no-deps \
-    --offline \
+ \
     >"$METADATA_FILE"
 
 (
