@@ -22,6 +22,7 @@ pub(crate) struct AppearanceSettings {
     // The desktop shell consumes this setting in its appearance hook, so a
     // change must invalidate this snapshot even when the theme is identical.
     show_focus_feedback: bool,
+    dock_always_visible: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -39,8 +40,20 @@ impl Default for AppearanceSettings {
             prominent_window_controls: false,
             show_button_boundaries: false,
             show_focus_feedback: false,
+            dock_always_visible: true,
         }
     }
+}
+
+/// Read at desktop startup and when the appearance snapshot changes.
+pub fn dock_always_visible() -> bool {
+    AppearanceSettings::load().dock_always_visible
+}
+
+#[test]
+fn dock_is_persistent_unless_explicitly_disabled() {
+    assert!(AppearanceSettings::parse("").dock_always_visible);
+    assert!(!AppearanceSettings::parse("dock_always_visible=false").dock_always_visible);
 }
 
 impl AppearanceSettings {
@@ -94,6 +107,7 @@ impl AppearanceSettings {
                 "show_button_boundaries" => {
                     settings.show_button_boundaries = value.trim() == "true";
                 }
+                "dock_always_visible" => settings.dock_always_visible = value.trim() != "false",
                 "show_focus_feedback" => settings.show_focus_feedback = value.trim() == "true",
                 _ => {}
             }
