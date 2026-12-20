@@ -113,6 +113,7 @@ pub enum SliderStyle {
 
 pub struct Slider {
     style: SliderStyle,
+    horizontal_level: bool,
     value: Binding<f32>,
 
     minimum: f32,
@@ -134,6 +135,7 @@ impl Slider {
     pub fn with_interaction(value: Binding<f32>, interaction: SliderInteractionState) -> Self {
         Self {
             style: SliderStyle::Standard,
+            horizontal_level: false,
             value,
 
             minimum: 0.0,
@@ -148,7 +150,15 @@ impl Slider {
         }
     }
 
+    /// Fill from the leading edge using the same interaction as a vertical level.
+    pub fn horizontal_level(mut self) -> Self {
+        self.style = SliderStyle::VerticalLevel;
+        self.horizontal_level = true;
+        self
+    }
+
     pub fn style(mut self, style: SliderStyle) -> Self {
+        self.horizontal_level = false;
         self.style = style;
         self
     }
@@ -389,7 +399,7 @@ impl Slider {
 impl View for Slider {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         if self.style == SliderStyle::VerticalLevel {
-            return constraints.constrain(Size::new(60.0, 130.0));
+            return constraints.constrain(if self.horizontal_level { Size::new(130.0, 60.0) } else { Size::new(60.0, 130.0) });
         }
 
         let label_height = context.typography.label.line_height;

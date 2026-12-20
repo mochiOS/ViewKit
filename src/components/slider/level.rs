@@ -9,7 +9,10 @@ impl Slider {
         }
         self.interaction.set_enabled(self.enabled);
         let mut node = AccessibilityNode::new(AccessibilityRole::Slider, bounds);
-        node.label = self.accessibility_label.clone().or_else(|| self.label.clone());
+        node.label = self
+            .accessibility_label
+            .clone()
+            .or_else(|| self.label.clone());
         node.identity = Some(self.interaction.identity);
         node.numeric_value = Some(self.current_value());
         node.numeric_minimum = Some(self.minimum);
@@ -33,14 +36,23 @@ impl Slider {
         Rectangle::new()
             .color(RectangleColor::Custom(with_opacity(track, opacity)))
             .paint(bounds, context);
-        let height = bounds.size.height * self.progress();
+        let height = if self.horizontal_level {
+            bounds.size.height
+        } else {
+            bounds.size.height * self.progress()
+        };
+        let width = if self.horizontal_level {
+            bounds.size.width * self.progress()
+        } else {
+            bounds.size.width
+        };
         Rectangle::new()
             .color(RectangleColor::Custom(with_opacity(fill, opacity)))
             .paint(
                 Rect::new(
                     bounds.origin.x,
                     bounds.origin.y + bounds.size.height - height,
-                    bounds.size.width,
+                    width,
                     height,
                 ),
                 context,
@@ -63,11 +75,16 @@ impl Slider {
         }
     }
 
-    fn update_level(&self, bounds: Rect, y: f32) {
-        if bounds.size.height <= 0.0 {
+    fn update_level(&self, bounds: Rect, position: crate::geometry::Point) {
+        if bounds.size.height <= 0.0 || bounds.size.width <= 0.0 {
             return;
         }
-        let progress = (1.0 - (y - bounds.origin.y) / bounds.size.height).clamp(0.0, 1.0);
+        let progress = if self.horizontal_level {
+            (position.x - bounds.origin.x) / bounds.size.width
+        } else {
+            1.0 - (position.y - bounds.origin.y) / bounds.size.height
+        }
+        .clamp(0.0, 1.0);
         self.value.set_without_notification(
             self.sanitize_value(self.minimum + progress * (self.maximum - self.minimum)),
         );
@@ -105,12 +122,12 @@ impl Slider {
                 .contains_rounded(bounds.size.width.min(bounds.size.height) * 0.5, *position) =>
             {
                 self.interaction.inner.borrow_mut().dragging = true;
-                self.update_level(bounds, position.y);
+                self.update_level(bounds, *position);
                 context.request_redraw_in(bounds);
                 EventResult::Consumed
             }
             ViewEvent::PointerMoved { position } if self.interaction.is_dragging() => {
-                self.update_level(bounds, position.y);
+                self.update_level(bounds, *position);
                 context.request_redraw_in(bounds);
                 EventResult::Consumed
             }
@@ -118,7 +135,7 @@ impl Slider {
                 position,
                 button: PointerButton::Primary,
             } if self.interaction.is_dragging() => {
-                self.update_level(bounds, position.y);
+                self.update_level(bounds, *position);
                 self.interaction.inner.borrow_mut().dragging = false;
                 self.value.commit();
                 context.request_redraw_in(bounds);
@@ -140,6 +157,19 @@ mod tests {
     use super::*;
     use crate::platform::Key;
     use crate::{state::State, theme::Theme, typography::TextMeasurer};
+    #[test]
+    fn horizontal_level_uses_the_full_width_and_clamps() {
+        let value = State::new(0.);
+        let slider = Slider::new(value.binding())
+            .horizontal_level()
+            .range(0.0..=100.);
+        let bounds = Rect::new(10., 20., 200., 60.);
+        for (x, expected) in [(0., 0.), (60., 25.), (110., 50.), (240., 100.)] {
+            slider.update_level(bounds, crate::geometry::Point::new(x, 40.));
+            assert_eq!(value.get(), expected);
+        }
+    }
+
     #[test]
     fn vertical_level_tracks_drag_clamps_and_obeys_disabled_and_focus() {
         let state = State::new(50.0);
