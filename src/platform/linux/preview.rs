@@ -165,6 +165,20 @@ pub fn publish_control_center_card(
     title: String,
     rows: Vec<(String, String)>,
 ) -> io::Result<()> {
+    // A background provider has no window event loop to drain APP_MESSAGES.
+    if std::env::args_os().nth(1).and_then(|arg|arg.into_string().ok())
+        .is_some_and(|arg| arg == format!("--control-center-card={item_id}")) {
+        let socket = std::env::var_os(SOCKET_ENV).ok_or_else(||invalid("missing preview socket"))?;
+        let mut connection = Connection::new(UnixStream::connect(socket)?)?;
+        connection.send(Packet::ControlCenterCard { bundle_id, item_id, title, rows })?;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !connection.output.is_empty() {
+            if Instant::now() >= deadline { return Err(io::ErrorKind::TimedOut.into()); }
+            std::thread::sleep(Duration::from_millis(5));
+            connection.flush()?;
+        }
+        return Ok(());
+    }
     APP_MESSAGES.with(|queue| {
         let mut queue = queue.borrow_mut();
         queue.retain(|packet| !matches!(packet, Packet::ControlCenterCard { bundle_id: old_bundle, item_id: old_item, .. } if old_bundle == &bundle_id && old_item == &item_id));
