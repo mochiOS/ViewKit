@@ -326,15 +326,22 @@ fn load_additional_fonts(db: &mut fontdb::Database) {
     load_additional_fonts_at(db, &locations);
 }
 fn load_additional_fonts_at(db: &mut fontdb::Database, locations: &mochios_fonts::Locations) {
+    // The catalogue visits user files first. Register identical shared
+    // copies only once, keeping file-backed loading for actual glyph use.
+    let mut loaded = std::collections::HashSet::new();
     for font in mochios_fonts::catalogue(locations)
         .files
         .into_iter()
         .filter(|f| f.enabled)
     {
+        if loaded.contains(&font.digest) {
+            continue;
+        }
         let previous: std::collections::HashSet<_> = db.faces().map(|face| face.id).collect();
         if db.load_font_file(&font.path).is_err() {
             continue;
         }
+        loaded.insert(font.digest);
         // User fonts must not replace the established OS UI/IME families.
         let protected = db
             .faces()
@@ -389,6 +396,32 @@ pub(crate) fn ensure_requested_face(system: &mut FontSystem, family: &str) {
 #[cfg(test)]
 mod installed_font_tests {
     use super::*;
+    #[test]
+    fn duplicate_files_register_once_and_keep_the_user_source() {
+        let root = std::env::temp_dir().join(format!("viewkit-dedup-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let shared = root.join("shared");
+        let user = root.join("user");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::create_dir(&user).unwrap();
+        // Give the fixture a non-reserved family name in its UTF-16BE records.
+        let mut bytes = include_bytes!("../resources/fonts/InterVariable.ttf").to_vec();
+        for i in 0..=bytes.len() - 10 {
+            if &bytes[i..i + 10] == b"\0I\0n\0t\0e\0r" {
+                bytes[i + 1] = b'X';
+            }
+        }
+        for directory in [&shared, &user] {
+            std::fs::write(directory.join("sample.ttf"), &bytes).unwrap();
+        }
+        let mut db = fontdb::Database::new();
+        load_additional_fonts_at(&mut db, &mochios_fonts::Locations {
+            system: vec![], shared: vec![shared], user: Some(user.clone()),
+        });
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(db.faces().count(), 1);
+        assert!(db.faces().all(|face| matches!(&face.source, fontdb::Source::File(path) if path.starts_with(&user))));
+    }
     #[test]
     fn installed_names_cannot_replace_the_established_ui_family() {
         let current = mochios_fonts::Locations::current();
