@@ -187,7 +187,7 @@ pub(crate) fn create_font_system() -> FontSystem {
     DEFAULT_MONOSPACE_FONT.load(&mut db);
     load_japanese_fonts(&mut db);
     load_platform_fonts(&mut db);
-    load_additional_fonts(&mut db);
+
     db.set_sans_serif_family(DEFAULT_UI_FONT_FAMILY);
     db.set_monospace_family(DEFAULT_MONOSPACE_FONT_FAMILY);
 
@@ -203,7 +203,7 @@ pub(crate) fn create_font_system() -> FontSystem {
     let mut font_system = FontSystem::new();
     load_platform_fonts(font_system.db_mut());
     load_japanese_fonts(font_system.db_mut());
-    load_additional_fonts(font_system.db_mut());
+
     let (locale, db) = font_system.into_locale_and_db();
     FontSystem::new_with_locale_and_db_and_fallback(locale, db, UiFontFallback::new())
 }
@@ -320,16 +320,16 @@ impl FontWatcher {
         changed
     }
 }
-fn load_additional_fonts(db: &mut fontdb::Database) {
-    let mut locations = mochios_fonts::Locations::current();
-    locations.system.clear();
-    load_additional_fonts_at(db, &locations);
-}
+#[cfg(test)]
 fn load_additional_fonts_at(db: &mut fontdb::Database, locations: &mochios_fonts::Locations) {
+    register_files(db, mochios_fonts::catalogue(locations));
+}
+
+fn register_files(db: &mut fontdb::Database, catalogue: mochios_fonts::Catalogue) {
     // The catalogue visits user files first. Register identical shared
     // copies only once, keeping file-backed loading for actual glyph use.
     let mut loaded = std::collections::HashSet::new();
-    for font in mochios_fonts::catalogue(locations)
+    for font in catalogue
         .files
         .into_iter()
         .filter(|f| f.enabled)
@@ -361,12 +361,21 @@ fn load_additional_fonts_at(db: &mut fontdb::Database, locations: &mochios_fonts
     }
 }
 pub(crate) fn ensure_requested_face(system: &mut FontSystem, family: &str) {
-    if !family.starts_with("mochi-font:")
+    if matches!(family, "" | "sans-serif" | "monospace" | "serif" | DEFAULT_UI_FONT_FAMILY | DEFAULT_MONOSPACE_FONT_FAMILY)
         || system
             .db()
             .faces()
             .any(|face| face.families.iter().any(|(name, _)| name == family))
     {
+        return;
+    }
+    if !family.starts_with("mochi-font:") {
+        let mut locations = mochios_fonts::Locations::current();
+        locations.system.clear();
+        let files = mochios_fonts::family_files(&locations, family);
+        if !files.files.is_empty() {
+            register_files(system.db_mut(), files);
+        }
         return;
     }
     let Ok(Some((bytes, index))) =

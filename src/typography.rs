@@ -81,7 +81,7 @@ impl TextMeasurer {
             self.baselines.clear();
             self.ink_cache = SwashCache::new();
         }
-        if family.starts_with("mochi-font:") {
+        if !family.is_empty() {
             let system = self.font_system.get_or_insert_with(create_font_system);
             crate::font::ensure_requested_face(system, family);
         }
