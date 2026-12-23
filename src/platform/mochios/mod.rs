@@ -734,13 +734,14 @@ where
                     handled_work = true;
                 }
 
+                let updated = self.app.update_if_due(state.window.id(), Instant::now());
                 let redraw_due = self
                     .app
                     .next_redraw_at(state.window.id())
                     .is_some_and(|deadline| deadline <= Instant::now());
 
                 let redraw_requested = state.window.take_redraw_requested();
-                if redraw_requested || redraw_due {
+                if redraw_requested || redraw_due || updated {
                     let cursor_position_dirty =
                         state.cursor_dirty.is_some() && state.cursor_image.is_some();
                     if self.font_system.is_none() {
@@ -975,7 +976,8 @@ where
             if !handled_work {
                 let can_block = windows.is_empty()
                     || (windows.len() == 1
-                        && self.app.next_redraw_at(windows[0].window.id()).is_none());
+                        && self.app.next_redraw_at(windows[0].window.id()).is_none()
+                        && self.app.next_update_at(windows[0].window.id()).is_none());
                 if can_block {
                     let endpoint = windows
                         .first()

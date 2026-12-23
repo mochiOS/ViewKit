@@ -607,9 +607,8 @@ pub(crate) fn run<A: PlatformApplication>(
             for packet in window.pending.borrow_mut().drain(..) {
                 connection.send(packet)?;
             }
-            if app
-                .next_redraw_at(id)
-                .is_some_and(|deadline| deadline <= now)
+            if app.update_if_due(id, now)
+                || app.next_redraw_at(id).is_some_and(|deadline| deadline <= now)
             {
                 window.request_redraw();
             }

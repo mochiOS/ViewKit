@@ -538,26 +538,22 @@ where
         }
         // A rejected quit may have queued a confirmation dialog/redraw.
         self.process_window_commands(event_loop);
-        let next = self
-            .ids
-            .keys()
-            .filter_map(|id| {
-                self.application
-                    .next_redraw_at(*id)
-                    .map(|deadline| (*id, deadline))
-            })
-            .min_by_key(|(_, deadline)| *deadline);
-        let Some((id, deadline)) = next else {
-            event_loop.set_control_flow(ControlFlow::Wait);
-            return;
-        };
+        let now = Instant::now();
+        let mut next = None;
+        for &id in self.ids.keys() {
+            let updated = self.application.update_if_due(id, now);
+            let redraw = self.application.next_redraw_at(id);
+            if updated || redraw.is_some_and(|deadline| deadline <= now) {
+                self.request_redraw(id);
+            }
 
-        if deadline <= Instant::now() {
-            self.request_redraw(id);
-            event_loop.set_control_flow(ControlFlow::Wait);
-        } else {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
+            for deadline in [redraw, self.application.next_update_at(id)].into_iter().flatten() {
+                if deadline > now {
+                    next = Some(deadline.min(next.unwrap_or(deadline)));
+                }
+            }
         }
+        event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }
 

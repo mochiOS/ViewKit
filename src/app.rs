@@ -442,6 +442,18 @@ pub trait App: Sized + 'static {
         self.handle_platform_message(message)
     }
 
+    /// Returns the next UI-thread update deadline for this window, without
+    /// requesting a frame. Return a stable deadline, or None to stop updates.
+    fn next_update_at(&self, _window: WindowId) -> Option<std::time::Instant> {
+        None
+    }
+
+    /// Runs once when the deadline is due. Advance or clear the deadline
+    /// before returning. Return true only when the window needs repainting.
+    fn update_window(&mut self, _window: WindowId) -> bool {
+        false
+    }
+
     /// Called once after the platform successfully presents the first frame.
     fn first_frame_presented(&mut self) {}
 

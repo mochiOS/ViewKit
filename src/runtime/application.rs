@@ -1246,6 +1246,26 @@ where
         dirty_bounds
     }
 
+    fn next_update_at(&self, window: WindowId) -> Option<Instant> {
+        self.windows.get(&window)?;
+        self.app.next_update_at(window)
+    }
+
+    fn update_if_due(&mut self, window: WindowId, now: Instant) -> bool {
+        if self.next_update_at(window).is_none_or(|deadline| deadline > now) {
+            return false;
+        }
+
+        if !self.app.update_window(window) {
+            return false;
+        }
+
+        if let Some(state) = self.windows.get_mut(&window) {
+            state.pending_redraw = RedrawRequest::Full;
+        }
+        true
+    }
+
     fn next_redraw_at(&self, window: WindowId) -> Option<Instant> {
         self.windows
             .get(&window)
@@ -2536,6 +2556,50 @@ mod tests {
         runtime.draw(&window, &mut DisplayList::new());
         assert!(runtime.accessibility_nodes(window.id()).iter().any(|node|
             node.label.as_deref() == Some("February 15") && node.focused));
+    }
+
+    #[test]
+    fn window_updates_only_request_frames_for_visible_changes() {
+        struct TimedApp {
+            deadline: Option<Instant>,
+            changed: bool,
+        }
+        impl App for TimedApp {
+            type Body = Text;
+            fn new() -> Self {
+                Self { deadline: Some(Instant::now()), changed: false }
+            }
+            fn body(&self, _: &ViewContext) -> Text {
+                Text::new("timer")
+            }
+            fn next_update_at(&self, _: WindowId) -> Option<Instant> {
+                self.deadline
+            }
+            fn update_window(&mut self, _: WindowId) -> bool {
+                self.deadline = None;
+                self.changed
+            }
+        }
+
+        let mut runtime = ApplicationRuntime::new(TimedApp::new());
+        let id = WindowId::PRIMARY;
+        runtime.ensure_window(id);
+        let now = Instant::now();
+        let later = now + std::time::Duration::from_secs(1);
+        runtime.app.deadline = Some(later);
+        runtime.windows.get_mut(&id).unwrap().pending_redraw = RedrawRequest::None;
+        assert!(!runtime.update_if_due(id, now));
+        assert!(!runtime.update_if_due(WindowId::from_raw(2).unwrap(), later));
+        assert_eq!(runtime.next_update_at(id), Some(later));
+        assert!(!runtime.update_if_due(id, later));
+        assert!(!runtime.windows[&id].pending_redraw.is_requested());
+        assert_eq!(runtime.next_update_at(id), None);
+
+        runtime.app.deadline = Some(later);
+        runtime.app.changed = true;
+        assert!(runtime.update_if_due(id, later));
+        assert!(matches!(runtime.windows[&id].pending_redraw, RedrawRequest::Full));
+        assert!(!runtime.update_if_due(id, later));
     }
 
     struct PaintMutationApp {

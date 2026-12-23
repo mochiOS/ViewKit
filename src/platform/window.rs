@@ -234,6 +234,14 @@ pub trait PlatformApplication {
         window.viewport().logical_bounds()
     }
 
+    fn next_update_at(&self, _window: WindowId) -> Option<Instant> {
+        None
+    }
+
+    fn update_if_due(&mut self, _window: WindowId, _now: Instant) -> bool {
+        false
+    }
+
     fn next_redraw_at(&self, _window: WindowId) -> Option<Instant> {
         None
     }
