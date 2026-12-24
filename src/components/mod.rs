@@ -76,7 +76,7 @@ mod vstack;
 mod zstack;
 
 pub use background::{Background, EmptyView};
-pub use dialog::{Dialog, caption_text, paint_caption_background};
+pub use dialog::Dialog;
 pub use divider::Divider;
 pub use form::{Form, FormSections};
 pub use group::Group;
