@@ -95,6 +95,7 @@ impl PlatformWindow for WinitWindow<'_> {
 
 pub struct LinuxBackend<A> {
     application: A,
+    first_frame_presented: bool,
     config: WindowConfig,
     windows: HashMap<WindowId, LinuxWindowState>,
     ids: HashMap<ViewKitWindowId, WindowId>,
@@ -121,6 +122,7 @@ where
     pub fn new(application: A, config: WindowConfig) -> Self {
         Self {
             application,
+            first_frame_presented: false,
             config,
             windows: HashMap::new(),
             ids: HashMap::new(),
@@ -195,11 +197,17 @@ where
         };
         let dirty_bounds = self.application.draw(&platform_window, &mut display_list);
         window.pre_present_notify();
-        if let Some(state) = self.windows.get_mut(&window_id)
-            && let Err(error) = state.renderer.render(&display_list, dirty_bounds)
-        {
+        let Some(state) = self.windows.get_mut(&window_id) else { return };
+        let presented = !dirty_bounds.is_empty();
+        if let Err(error) = state.renderer.render(&display_list, dirty_bounds) {
             self.runtime_error = Some(error.into());
             event_loop.exit();
+            return;
+        }
+        if presented && !self.first_frame_presented {
+            self.first_frame_presented = true;
+            self.application.first_frame_presented();
+            window.request_redraw();
         }
     }
 
