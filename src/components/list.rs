@@ -123,6 +123,7 @@ pub struct ListRow {
     icon: Option<SymbolName>,
     leading_avatar: Option<String>,
     leading_view: Option<Rc<dyn View>>,
+    artwork_size: Option<f32>,
     trailing_symbol: Option<SymbolName>,
     status_marker: bool,
     edges: Option<(bool, bool)>,
@@ -158,6 +159,7 @@ impl ListRow {
             icon: None,
             leading_avatar: None,
             leading_view: None,
+            artwork_size: None,
             trailing_symbol: None,
             status_marker: false,
             edges: None,
@@ -206,6 +208,12 @@ impl ListRow {
         self.leading_avatar = Some(initials.into());
         self.icon = None;
         self.leading_view = None;
+        self
+    }
+
+    /// Sets the square slot for custom leading artwork.
+    pub fn artwork_size(mut self, side: f32) -> Self {
+        self.artwork_size = Some(side);
         self
     }
 
@@ -311,7 +319,8 @@ impl ListRow {
             .gap(StackGap::Medium);
 
         if let Some(leading) = self.leading_view.as_ref() {
-            row = row.child(RowLeading(Rc::clone(leading)));
+            let side = self.artwork_size.unwrap_or(theme.layout.list_leading_size);
+            row = row.child(RowLeading(Rc::clone(leading)).frame(side, side));
         } else if let Some(initials) = self.leading_avatar.as_ref() {
             row = row.child(Avatar::new(initials.clone()));
         } else if let Some(icon) = self.icon {
