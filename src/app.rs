@@ -66,6 +66,28 @@ impl WindowId {
     }
 }
 
+/// Preferred logical size at first launch. A restored window keeps its own bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowProfile {
+    Workspace,
+    WideTable,
+    Sample,
+    Schedule,
+    Wizard,
+    About,
+    Message,
+    Inspector,
+    Desktop,
+    ThreePane,
+    SplitTable,
+    Document,
+    Keypad,
+    History,
+    Browser,
+    Chooser,
+    Gallery,
+}
+
 /// アプリケーションウィンドウの初期設定
 ///
 /// ウィンドウのタイトル、初期サイズ、サイズ変更の可否を指定します。
@@ -98,6 +120,30 @@ impl WindowOptions {
             system_modal: false,
             decoration: None,
             titlebar: None,
+        }
+    }
+
+    /// Select an initial footprint by content role.
+    #[must_use]
+    pub fn size_profile(self, profile: WindowProfile) -> Self {
+        match profile {
+            WindowProfile::Workspace => self.size(1040.0, 700.0),
+            WindowProfile::WideTable => self.size(1120.0, 669.0),
+            WindowProfile::Sample => self.size(720.0, 520.0),
+            WindowProfile::Schedule => self.size(1100.0, 730.0),
+            WindowProfile::Wizard => self.size(1040.0, 760.0),
+            WindowProfile::About => self.size(420.0, 300.0),
+            WindowProfile::Message => self.size(360.0, 220.0),
+            WindowProfile::Inspector => self.size(880.0, 620.0),
+            WindowProfile::Desktop => self.size(1280.0, 800.0),
+            WindowProfile::ThreePane => self.size(1080.0, 720.0),
+            WindowProfile::SplitTable => self.size(960.0, 640.0),
+            WindowProfile::Document => self.size(860.0, 640.0),
+            WindowProfile::Keypad => self.size(360.0, 540.0),
+            WindowProfile::History => self.size(340.0, 500.0),
+            WindowProfile::Browser => self.size(920.0, 640.0),
+            WindowProfile::Chooser => self.size(560.0, 280.0),
+            WindowProfile::Gallery => self.size(1000.0, 700.0),
         }
     }
 
@@ -483,7 +529,16 @@ pub trait App: Sized + 'static {
 
 #[cfg(test)]
 mod tests {
-    use super::WindowOptions;
+    use super::{WindowOptions, WindowProfile};
+
+    #[test]
+    fn window_profiles_only_set_initial_bounds() {
+        let options = WindowOptions::default().system_modal(true)
+            .size_profile(WindowProfile::Workspace);
+        assert!(options.is_system_modal());
+        assert_eq!(options.initial_size(), super::Size::new(1040.0, 700.0));
+        assert_eq!(options.size(500.0, 300.0).initial_size(), super::Size::new(500.0, 300.0));
+    }
 
     #[test]
     fn exclusive_system_window_roles_follow_the_last_builder_call() {

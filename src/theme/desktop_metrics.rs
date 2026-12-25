@@ -2,6 +2,8 @@
 
 pub const SYSTEM_HEIGHT: f32 = 54.0;
 pub const SYSTEM_FOREGROUND: super::Color = super::Color::WHITE;
+pub const SYSTEM_BACKGROUND: super::Color = super::Color::rgba(255, 255, 255, 64);
+pub const DOCK_RUNNING_INDICATOR: super::Color = super::Color::rgb(32, 32, 32);
 pub const LOGO_INSET: f32 = 15.0;
 pub const LOGO_SIZE: f32 = 24.0;
 pub const STATUS_RIGHT: f32 = 18.0;

@@ -6,6 +6,11 @@ const SETTINGS_PATH: &str = "/var/config/appearance/settings.conf";
 
 const DEFAULT_FONT_SIZE: f32 = Theme::DEFAULT.controls.font_size;
 
+pub const UI_SCALE_RANGE: std::ops::RangeInclusive<f32> = 0.75..=2.0;
+pub const UI_SCALE_STEP: f32 = 0.05;
+pub const FONT_SIZE_RANGE: std::ops::RangeInclusive<f32> = 10.0..=24.0;
+pub const FONT_SIZE_STEP: f32 = 1.0;
+
 /// Starting values only. Users can override every preference separately.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessibilityPreset {
@@ -120,8 +125,8 @@ impl AppearanceSettings {
                 "appearance" => settings.appearance = parse_usize(value, 2, 2),
                 "accent" => settings.accent = value.trim().parse().ok().filter(|value| *value <= 5),
                 "wallpaper" => settings.wallpaper = value.trim().chars().take(256).collect(),
-                "ui_scale" => settings.ui_scale = parse_f32(value, 1.0, 0.75, 2.0),
-                "font_size" => settings.font_size = parse_f32(value, DEFAULT_FONT_SIZE, 10.0, 24.0),
+                "ui_scale" => settings.ui_scale = parse_f32(value, AccessibilityPreset::STANDARD.ui_scale, *UI_SCALE_RANGE.start(), *UI_SCALE_RANGE.end()),
+                "font_size" => settings.font_size = parse_f32(value, DEFAULT_FONT_SIZE, *FONT_SIZE_RANGE.start(), *FONT_SIZE_RANGE.end()),
                 "design_system" => settings.design_system = DesignSystem::from_config_value(value),
                 "button_design" => {
                     settings.button_design = [ButtonDesign::Omochi, ButtonDesign::Material3Expressive]
