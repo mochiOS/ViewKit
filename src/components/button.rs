@@ -1227,6 +1227,9 @@ impl View for Button {
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         let horizontal_padding = self.horizontal_padding(context.theme);
         let intrinsic_height = self.size.height(context.theme);
+        let target = if context.theme.controls.small_height >= context.theme.controls.touch_height {
+            context.theme.controls.touch_height
+        } else { 0.0 };
         let label_role = self.size.text_role();
         let label_style = self.label_style(context.theme, context.typography);
 
@@ -1259,7 +1262,7 @@ impl View for Button {
                 ),
             );
             let size = content.measure(child, context);
-            return constraints.constrain(Size::new(size.width + padding, size.height));
+            return constraints.constrain(Size::new((size.width + padding).max(target), size.height.max(target)));
         }
 
         let width = if width_is_fixed {
@@ -1322,7 +1325,7 @@ impl View for Button {
             intrinsic_height + line_height * added_scale
         };
 
-        constraints.constrain(Size::new(width, height))
+        constraints.constrain(Size::new(width.max(target), height.max(target)))
     }
 }
 

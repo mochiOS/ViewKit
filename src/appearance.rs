@@ -4,7 +4,7 @@ use crate::theme::{ButtonDesign, Color, DesignSystem, Theme};
 #[cfg(target_os = "mochios")]
 const SETTINGS_PATH: &str = "/var/config/appearance/settings.conf";
 
-const DEFAULT_FONT_SIZE: f32 = 13.0;
+const DEFAULT_FONT_SIZE: f32 = Theme::DEFAULT.controls.font_size;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AppearanceSettings {
@@ -18,6 +18,8 @@ pub(crate) struct AppearanceSettings {
     symbols: Option<SymbolSet>,
     reduced_motion: bool,
     prominent_window_controls: bool,
+    high_contrast: bool,
+    large_targets: bool,
     show_button_boundaries: bool,
     // The desktop shell consumes this setting in its appearance hook, so a
     // change must invalidate this snapshot even when the theme is identical.
@@ -38,6 +40,8 @@ impl Default for AppearanceSettings {
             symbols: None,
             reduced_motion: false,
             prominent_window_controls: false,
+            high_contrast: false,
+            large_targets: false,
             show_button_boundaries: false,
             show_focus_feedback: false,
             dock_always_visible: true,
@@ -104,6 +108,8 @@ impl AppearanceSettings {
                 "prominent_window_controls" => {
                     settings.prominent_window_controls = value.trim() == "true";
                 }
+                "high_contrast" => settings.high_contrast = value.trim() == "true",
+                "large_targets" => settings.large_targets = value.trim() == "true",
                 "show_button_boundaries" => {
                     settings.show_button_boundaries = value.trim() == "true";
                 }
@@ -128,18 +134,55 @@ impl AppearanceSettings {
         if let Some(symbols) = self.symbols {
             theme = theme.with_symbols(symbols);
         }
+        self.adapt(theme)
+    }
+
+    pub(crate) fn resolve_theme(&self, app_theme: Option<Theme>) -> Theme {
+        app_theme.map_or_else(|| self.theme(), |theme| self.adapt(theme))
+    }
+
+    fn adapt(&self, mut theme: Theme) -> Theme {
         if self.reduced_motion {
             theme.motion = theme.motion.reduced();
         }
         theme.prominent_window_controls = self.prominent_window_controls;
         theme.show_button_boundaries = self.show_button_boundaries;
-        theme
-    }
-
-    pub(crate) fn resolve_theme(&self, app_theme: Option<Theme>) -> Theme {
-        let mut theme = app_theme.unwrap_or_else(|| self.theme());
-        theme.prominent_window_controls = self.prominent_window_controls;
-        theme.show_button_boundaries = self.show_button_boundaries;
+        if self.high_contrast {
+            let ink = theme.colors.text_primary;
+            let edge = ink.with_alpha(180);
+            theme.colors.text_secondary = ink;
+            theme.colors.text_tertiary = ink;
+            theme.colors.border = edge;
+            theme.colors.border_strong = ink;
+            theme.text_field.border = edge;
+            theme.text_field.placeholder_foreground = ink;
+            theme.list.secondary_foreground = ink;
+            theme.shell.secondary_text = ink;
+            theme.shell.panel_border = edge;
+            theme.surface.floating_border = edge;
+            theme.button.focus_ring = ink;
+            theme.text_field.focus_ring = ink;
+        }
+        if self.large_targets {
+            let min = theme.controls.touch_height.max(44.);
+            theme.controls.small_height = min;
+            theme.controls.height = min;
+            theme.controls.large_height = theme.controls.large_height.max(min);
+            theme.controls.button_min_width = theme.controls.button_min_width.max(min);
+            theme.button.height = min;
+            theme.tabs.height = theme.tabs.height.max(min);
+            theme.menu.compact_row_height = min;
+            let l = &mut theme.layout;
+            l.control_height = min;
+            l.compact_control_height = min;
+            l.large_control_height = l.large_control_height.max(min);
+            l.icon_button_size = min;
+            l.range_control_height = min;
+            l.segmented_control_height = min;
+            l.top_bar_height = min + theme.spacing.small * 2.;
+            l.list_row_height = l.list_row_height.max(min);
+            l.settings_row_height = l.settings_row_height.max(min);
+        }
         theme
     }
 
@@ -304,4 +347,14 @@ mod tests {
         assert_eq!(legacy.theme().button_design, ButtonDesign::Omochi);
         assert!(legacy.theme().motion.fast.duration.is_zero());
     }
+}
+
+#[test]
+fn accessibility_adjustments_apply_to_custom_and_default_themes() {
+    let s = AppearanceSettings::parse("large_targets=true\nhigh_contrast=true\n");
+    for t in [s.theme(), s.resolve_theme(Some(Theme::MATERIAL_DARK))] {
+        assert!(t.controls.small_height >= 44. && t.layout.icon_button_size >= 44.);
+        assert_eq!(t.colors.text_secondary, t.colors.text_primary);
+    }
+    assert_eq!(AppearanceSettings::default().theme().controls.height, 24.);
 }
