@@ -177,7 +177,6 @@ impl Theme {
 
         self.controls.height = self.spacing.extra_large;
         self.layout.control_height = self.controls.height;
-        self.layout.icon_button_size = self.controls.height;
         self.layout.navigation_sidebar_width = 184.0;
         self.layout.top_bar_height = 42.0;
         self.layout.toolbar_navigation_width = self.layout.top_bar_height * 3.0;

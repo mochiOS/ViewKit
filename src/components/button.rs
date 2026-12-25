@@ -456,20 +456,12 @@ impl Button {
         }
     }
 
-    fn surface_height(&self, theme: &Theme) -> f32 {
-        if self.toolbar && self.size == ButtonSize::Medium {
-            theme.controls.height
-        } else {
-            self.size.height(theme)
-        }
-    }
-
     pub(super) fn horizontal_padding(&self, theme: &Theme) -> f32 {
         // Symbol-only buttons share IconButton's square target and padding.
         if self.leading_symbol.is_some()
             && self.label.as_ref().is_some_and(|label| label.is_empty())
         {
-            return ((self.surface_height(theme) - self.symbol_size(theme)) * 0.5).max(0.0);
+            return ((self.size.height(theme) - self.symbol_size(theme)) * 0.5).max(0.0);
         }
         if self.toolbar {
             if self.label.as_ref().is_some_and(|label| label.is_empty()) {
@@ -1240,7 +1232,7 @@ impl View for Button {
 
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         let horizontal_padding = self.horizontal_padding(context.theme);
-        let intrinsic_height = self.surface_height(context.theme);
+        let intrinsic_height = self.size.height(context.theme);
         let target = if context.theme.controls.small_height >= context.theme.controls.touch_height {
             context.theme.controls.touch_height
         } else { 0.0 };
@@ -1311,7 +1303,7 @@ impl View for Button {
 
             (measured.width + symbol_width + horizontal_padding * 2.0).max(
                 if self.toolbar && label.is_empty() {
-                    self.surface_height(context.theme)
+                    self.size.height(context.theme)
                 } else if self.size == ButtonSize::Small
                     || self.toolbar
                     || (label.is_empty() && self.leading_symbol.is_some())

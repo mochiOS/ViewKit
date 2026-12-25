@@ -140,7 +140,7 @@ impl ButtonDesign {
 
     pub(crate) fn compact_padding(self, theme: &Theme) -> f32 {
         match self {
-            Self::Omochi => theme.button.horizontal_padding,
+            Self::Omochi => theme.spacing.small,
             Self::Material3Expressive => 12.0,
         }
     }
