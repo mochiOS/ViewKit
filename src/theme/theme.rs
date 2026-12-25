@@ -203,7 +203,7 @@ impl Theme {
         self.shell.panel_border = self.surface.floating_border;
         self.shell.panel_shadow = self.shadows.floating;
         self.button.height = self.controls.height;
-        self.button.radius = ControlMetrics::RADIUS;
+        self.button.radius = CornerRadius::Large;
         self.button.horizontal_padding = 10.0;
         self.text_field.radius = self.button.radius;
         self.text_field.horizontal_padding = self.spacing.small;
