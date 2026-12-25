@@ -6,6 +6,35 @@ const SETTINGS_PATH: &str = "/var/config/appearance/settings.conf";
 
 const DEFAULT_FONT_SIZE: f32 = Theme::DEFAULT.controls.font_size;
 
+/// Starting values only. Users can override every preference separately.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AccessibilityPreset {
+    pub font_size: f32,
+    pub ui_scale: f32,
+    pub emphasize_controls: bool,
+    pub simplify_interaction: bool,
+}
+
+impl AccessibilityPreset {
+    pub const STANDARD: Self = Self {
+        font_size: DEFAULT_FONT_SIZE,
+        ui_scale: 1.0,
+        emphasize_controls: false,
+        simplify_interaction: false,
+    };
+    pub const VISIBILITY: Self = Self {
+        font_size: 15.0,
+        emphasize_controls: true,
+        ..Self::STANDARD
+    };
+    pub const INTERACTION: Self = Self {
+        font_size: 16.0,
+        ui_scale: 1.1,
+        simplify_interaction: true,
+        ..Self::VISIBILITY
+    };
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AppearanceSettings {
     appearance: usize,
@@ -164,7 +193,7 @@ impl AppearanceSettings {
             theme.text_field.focus_ring = ink;
         }
         if self.large_targets {
-            let min = theme.controls.touch_height.max(44.);
+            let min = theme.controls.touch_height.max(crate::theme::ControlMetrics::DEFAULT.touch_height);
             theme.controls.small_height = min;
             theme.controls.height = min;
             theme.controls.large_height = theme.controls.large_height.max(min);
