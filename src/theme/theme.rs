@@ -177,6 +177,7 @@ impl Theme {
 
         self.controls.height = self.spacing.extra_large;
         self.layout.control_height = self.controls.height;
+        self.layout.icon_button_size = self.controls.height;
         self.layout.navigation_sidebar_width = 184.0;
         self.layout.top_bar_height = 42.0;
         self.layout.toolbar_navigation_width = self.layout.top_bar_height * 3.0;
@@ -186,11 +187,6 @@ impl Theme {
         self.layout.list_leading_size = self.layout.control_icon_size;
         self.layout.checkbox_radius = 3.0;
         self.layout.radio_size = self.layout.checkbox_size;
-        self.layout.switch_track_width = 28.0;
-        self.layout.switch_track_height = 16.0;
-        self.layout.switch_knob_width = 12.0;
-        self.layout.switch_knob_height = 12.0;
-        self.layout.switch_pressed_knob_width = 15.0;
         self.layout.dialog_width = 392.0;
         self.omochi_components()
     }
@@ -206,7 +202,10 @@ impl Theme {
         self.shell.panel_background = self.surface.floating_background;
         self.shell.panel_border = self.surface.floating_border;
         self.shell.panel_shadow = self.shadows.floating;
-        self.text_field.radius = CornerRadius::Custom(6.0);
+        self.button.height = self.controls.height;
+        self.button.radius = CornerRadius::Custom(6.0);
+        self.button.horizontal_padding = 10.0;
+        self.text_field.radius = self.button.radius;
         self.text_field.horizontal_padding = self.spacing.small;
         self.text_field.text_offset_y = Self::LABEL_OFFSET;
         self.picker.horizontal_padding = self.text_field.horizontal_padding;
@@ -229,6 +228,14 @@ impl Theme {
     }
 
     const LABEL_OFFSET: f32 = 1.5;
+
+    pub(crate) fn label_offset(&self, available: f32) -> f32 {
+        if self.button_design == ButtonDesign::Omochi {
+            Self::LABEL_OFFSET.min(available.max(0.0))
+        } else {
+            0.0
+        }
+    }
 
     pub const MATERIAL_LIGHT: Self = super::material3::theme(Self::BASE_LIGHT);
     pub const MATERIAL_DARK: Self = super::material3::theme(Self::BASE_DARK);

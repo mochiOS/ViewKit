@@ -203,7 +203,7 @@ impl Theme {
 
     pub fn toolbar_inset(&self) -> f32 {
         match self.design_system {
-            DesignSystem::Omochi => 10.0,
+            DesignSystem::Omochi => self.button.horizontal_padding,
             DesignSystem::Material3Expressive => self.spacing.extra_large,
         }
     }

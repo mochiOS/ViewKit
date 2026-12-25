@@ -124,7 +124,7 @@ fn toolbar_buttons_keep_compact_symbols_and_quiet_resting_surfaces() {
     );
     assert_eq!(
         measured,
-        Size::new(theme.button.height, theme.button.height)
+        Size::new(theme.controls.height, theme.controls.height)
     );
     let mut list = DisplayList::new();
     button.paint(

@@ -840,9 +840,14 @@ mod tests {
     use crate::view::{PaintContext, RedrawSchedule, View};
 
     #[test]
-    fn default_thumb_is_circular() {
-        let metrics = SwitchMetrics::from_theme(&Theme::LIGHT);
-        assert_eq!(metrics.knob_width, metrics.knob_height);
+    fn omochi_thumb_spans_more_than_half_the_track() {
+        for theme in [Theme::LIGHT, Theme::DARK] {
+            let metrics = SwitchMetrics::from_theme(&theme);
+            assert_eq!((metrics.track_width, metrics.track_height), (40.0, 22.0));
+            assert_eq!((metrics.knob_width, metrics.knob_height), (23.0, 18.0));
+            assert!(metrics.knob_width > metrics.track_width / 2.0);
+            assert_eq!(metrics.pressed_knob_width, 26.2);
+        }
     }
 
     #[test]
