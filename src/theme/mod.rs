@@ -2,6 +2,7 @@ pub(crate) mod window_elevation;
 mod application;
 mod button_design;
 mod color;
+pub mod component_metrics;
 mod control;
 mod control_metrics;
 mod design;
