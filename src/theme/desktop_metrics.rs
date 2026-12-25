@@ -87,7 +87,9 @@ pub mod window_layer {
 }
 
 pub mod control_center {
-    pub const HEADER: f32 = 44.0;
+    pub const HEADER: f32 = super::super::ControlMetrics::DEFAULT.touch_height;
+    pub const TRAY_ROW_HEIGHT: f32 = super::super::ControlMetrics::DEFAULT.touch_height;
+    pub const TRAY_FOCUS_INSET: f32 = 3.0;
     pub const TRAY: f32 = 178.0;
     pub const PANEL_WIDTH: f32 = 300.0;
     pub const PANEL_PADDING: f32 = 16.0;
@@ -114,4 +116,28 @@ pub mod notification_center {
 
 pub mod app_icon {
     pub const RADIUS_RATIO: f32 = 0.30;
+}
+
+pub mod cursor {
+    pub const CURSOR_WIDTH: f32 = 16.0;
+    pub const CURSOR_HEIGHT: f32 = 27.0;
+    pub const CURSOR_HOTSPOT_X: f32 = 1.0;
+    pub const CURSOR_HOTSPOT_Y: f32 = 1.0;
+}
+
+pub mod damage {
+    pub const SYSTEM_OVERLAY_DAMAGE_HEIGHT: f32 = 400.0;
+    pub const DOCK_DAMAGE_HEIGHT: f32 = 150.0;
+}
+
+pub mod keyboard_zoom {
+    pub const MIN_SCALE: f32 = 0.75;
+    pub const MAX_SCALE: f32 = 1.6;
+}
+
+pub mod touch {
+    pub const SLOP: f32 = 10.0;
+    pub const SWITCHER_DISTANCE: f32 = 48.0;
+    pub const QUICK_SWITCH_DISTANCE: f32 = 36.0;
+    pub const HOME_DISTANCE: f32 = 72.0;
 }
