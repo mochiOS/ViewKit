@@ -214,6 +214,7 @@ impl Tabs {
 
     fn show_close(&self, item: &TabItem) -> bool {
         !self.hover_close
+            || (self.compact_style && self.selection.get() == item.value)
             || item.interaction.is_hovered()
             || item.interaction.is_focused()
             || item.close_interaction.is_hovered()
@@ -441,12 +442,19 @@ impl Tabs {
         }
         let label = label.child(text.layout().flex_grow(1.0).flex_shrink(1.0));
         if item.close.is_some() {
+            // Keep compact titles centered even when the close affordance appears.
+            let start = if self.compact_style {
+                (theme.controls.small_height + theme.spacing.small)
+                    .min(self.width(theme) * 0.2)
+            } else {
+                theme.spacing.small
+            };
             button.content(
                 HStack::new()
                     .alignment(StackAlignment::Center)
                     .gap(StackGap::None)
                     .child(
-                        Padding::symmetric(theme.spacing.small, 0.0)
+                        Padding::only(0.0, theme.spacing.small, 0.0, start)
                             .content(label)
                             .layout()
                             .height(content_height)
@@ -485,12 +493,17 @@ impl Tabs {
     }
     fn close_button(&self, item: &TabItem) -> Button {
         let close = item.close.clone();
+        let theme = Theme::current();
+        let mut size = theme.layout.compact_icon_size;
+        if self.compact_style {
+            size -= theme.spacing.extra_small;
+        }
         Button::with_interaction(item.close_interaction.clone())
             .content_padding(false)
             .style(ButtonStyle::Ghost)
             .enabled(self.enabled && item.enabled)
             .accessibility_label(item.close_label.as_deref().unwrap_or("Close"))
-            .content(Icon::new(SymbolName::X).size(Theme::current().layout.compact_icon_size))
+            .content(Icon::new(SymbolName::X).size(size))
             .on_click(move || {
                 if let Some(close) = &close {
                     (close.borrow_mut())();
@@ -774,6 +787,23 @@ impl View for Tabs {
                     color: ink.with_alpha(opacity),
                 });
             }
+        } else if self.compact_style {
+            let selected = self.selection.get();
+            let width = self.width(context.theme);
+            let height = strip_height.min(context.theme.layout.compact_icon_size);
+            for (index, pair) in self.items.windows(2).enumerate() {
+                let x = strip_bounds.origin.x + (index + 1) as f32 * width;
+                if x >= strip_bounds.origin.x + strip_bounds.size.width {
+                    break;
+                }
+                if pair.iter().any(|item| item.value == selected || item.interaction.is_hovered()) {
+                    continue;
+                }
+                context.display_list.push(DrawCommand::FillRect {
+                    rect: Rect::new(x, strip_bounds.origin.y + (strip_height - height) / 2.0, 1.0, height),
+                    color: context.theme.colors.border,
+                });
+            }
         } else if !self.document_style {
             Rectangle::new()
                 .color(RectangleColor::Custom(context.theme.tabs.strip_background))
@@ -952,6 +982,9 @@ impl View for Tabs {
         );
         let mut close_result = EventResult::Ignored;
         for (index, item) in self.items.iter().enumerate() {
+            if self.compact_style && !self.show_close(item) && matches!(event, ViewEvent::PointerPressed { .. }) {
+                continue;
+            }
             if item.close.is_some() {
                 close_result = close_result.merge(self.close_button(item).handle_event(
                     self.close_bounds(index, strip_bounds, context.theme()),
@@ -1384,6 +1417,18 @@ mod tests {
         );
         assert_eq!(selection.get(), 2);
         assert_eq!(events.get(), 0);
+    }
+
+    #[test]
+    fn compact_tabs_keep_only_active_close_visible_at_rest() {
+        let selection = State::new(2usize);
+        let tabs = Tabs::new(selection.binding())
+            .compact_style()
+            .close_on_hover(true)
+            .closable_item(1, "First", || {})
+            .closable_item(2, "Second", || {});
+        assert!(!tabs.show_close(&tabs.items[0]));
+        assert!(tabs.show_close(&tabs.items[1]));
     }
 
     #[test]
