@@ -188,6 +188,7 @@ impl Text {
         let maximum_width = normalize_maximum_width(maximum_width);
         measurer.synchronize_font_family(self.resolved_family(style.family));
         let cache_key = self.cache_layout.then(|| TextMeasurementKey {
+            omochi: crate::typography::omochi_type(),
             text: self.value.clone(),
             font_family: self.resolved_family(style.family).to_owned(),
             font_size_bits: font_size.to_bits(),
@@ -213,7 +214,8 @@ impl Text {
          * 全行を計測対象にします。
          */
         buffer.set_size(maximum_width, None);
-        buffer.set_text(
+        crate::typography::shape_label(
+            &mut buffer,
             self.value.as_str(),
             &attrs,
             Shaping::Advanced,
@@ -382,6 +384,7 @@ impl View for Text {
         let font_size = resolved_font_size(style.size) * scale;
         let line_height = resolved_line_height(font_size, style.line_height * scale);
         let key = TextMeasurementKey {
+            omochi: crate::typography::omochi_type(),
             text: self.value.clone(),
             font_family: self.resolved_family(style.family).to_owned(),
             font_size_bits: font_size.to_bits(),
@@ -454,6 +457,7 @@ impl View for Text {
         let mut text_bounds = bounds;
         if self.center_visible_ink {
             let key = TextMeasurementKey {
+                omochi: crate::typography::omochi_type(),
                 text: self.value.clone(),
                 font_family: self.resolved_family(style.family).to_owned(),
                 font_size_bits: font_size.to_bits(),
@@ -639,6 +643,7 @@ mod tests {
                     continue;
                 }
                 let key = TextMeasurementKey {
+                    omochi: crate::typography::omochi_type(),
                     text: value.into(),
                     font_family: command.font_family.clone(),
                     font_size_bits: command.font_size.to_bits(),

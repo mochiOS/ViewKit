@@ -10,6 +10,7 @@ const TEXT_MEASUREMENT_CACHE_CAPACITY: usize = 2048;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct TextMeasurementKey {
+    pub omochi: bool,
     pub text: String,
     pub font_family: String,
     pub font_size_bits: u32,
@@ -139,7 +140,8 @@ impl TextMeasurer {
             let attrs = cosmic_text::Attrs::new()
                 .family(crate::font::resolve_font_family(&key.font_family))
                 .weight(cosmic_text::Weight(key.weight));
-            borrowed.set_text(
+            crate::typography::shape_label(
+                &mut borrowed,
                 &key.text,
                 &attrs,
                 cosmic_text::Shaping::Advanced,
@@ -179,7 +181,8 @@ impl TextMeasurer {
             let attrs = cosmic_text::Attrs::new()
                 .family(crate::font::resolve_font_family(&key.font_family))
                 .weight(cosmic_text::Weight(key.weight));
-            borrowed.set_text(
+            crate::typography::shape_label(
+                &mut borrowed,
                 &key.text,
                 &attrs,
                 cosmic_text::Shaping::Advanced,
@@ -312,4 +315,71 @@ const fn text_style(token: TypographyToken, family: FontFamily) -> TextStyle {
         line_height: token.line_height,
         letter_spacing: 0.0,
     }
+}
+
+pub(crate) fn omochi_type() -> bool {
+    crate::theme::Theme::current().design_system == crate::theme::DesignSystem::Omochi
+}
+
+// Preserve grapheme clusters, shaping across adjacent letters, and byte offsets.
+fn optical_runs(mut text: &str) -> impl Iterator<Item = (&str, bool)> {
+    use unicode_script::{Script, UnicodeScript};
+    use unicode_segmentation::UnicodeSegmentation;
+    let latin = |cluster: &str| {
+        let c = cluster.chars().next().unwrap();
+        (c.is_ascii_digit() || (c.script() == Script::Latin && !matches!(c, 'Ａ'..='Ｚ' | 'ａ'..='ｚ')))
+            && !cluster.contains(['\u{fe0f}', '\u{20e3}'])
+    };
+    std::iter::from_fn(move || {
+        let mut clusters = text.grapheme_indices(true);
+        let scaled = latin(clusters.next()?.1);
+        let end = clusters.find(|(_, g)| latin(g) != scaled).map_or(text.len(), |(i, _)| i);
+        let (run, rest) = text.split_at(end);
+        text = rest;
+        Some((run, scaled))
+    })
+}
+
+pub(crate) fn shape_label(
+    buffer: &mut cosmic_text::BorrowedWithFontSystem<'_, cosmic_text::Buffer>,
+    text: &str,
+    attrs: &cosmic_text::Attrs<'_>,
+    shaping: cosmic_text::Shaping,
+    alignment: Option<Align>,
+) {
+    let ui = crate::font::resolve_font_family(crate::font::DEFAULT_UI_FONT_FAMILY);
+    if !omochi_type() || attrs.family != ui || text.is_empty() {
+        buffer.set_text(text, attrs, shaping, alignment);
+        return;
+    }
+    let metrics = buffer.metrics();
+    let enlarged = attrs.clone().metrics(cosmic_text::Metrics::new(
+        metrics.font_size * 1.05, metrics.line_height,
+    ));
+    let runs = optical_runs(text).map(|(run, latin)| {
+        (run, if latin { enlarged.clone() } else { attrs.clone() })
+    });
+    buffer.set_rich_text(runs, attrs, shaping, alignment);
+}
+
+#[test]
+fn optical_runs_preserve_clusters_and_full_width_text() {
+    assert_eq!(optical_runs("更新Cafe\u{301}27.0％Ａ３1️⃣").collect::<Vec<_>>(),
+        [("更新", false), ("Cafe\u{301}27", true), (".", false), ("0", true), ("％Ａ３1️⃣", false)]);
+}
+
+#[test]
+fn optical_size_applies_only_to_latin_ui_runs_and_preserves_line_height() {
+    use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
+    let mut system = create_font_system();
+    let mut buffer = Buffer::new(&mut system, Metrics::new(20., 28.));
+    let attrs = Attrs::new().family(crate::font::resolve_font_family(crate::font::DEFAULT_UI_FONT_FAMILY));
+    shape_label(&mut buffer.borrow_with(&mut system), "日A9", &attrs, Shaping::Advanced, None);
+    buffer.borrow_with(&mut system).shape_until_scroll(true);
+    let run = buffer.layout_runs().next().unwrap();
+    assert_eq!(run.line_height, 28.);
+    for glyph in run.glyphs {
+        assert_eq!(glyph.font_size, if glyph.start == 0 { 20. } else { 21. });
+    }
+    assert!(run.glyphs.len() >= 3);
 }

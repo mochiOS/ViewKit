@@ -124,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_reference_bubbles_use_intrinsic_figma_dimensions() {
+    fn chat_bubbles_wrap_optically_scaled_latin_text() {
         let measured = [
             measure("Hey! Are we still on for this afternoon?"),
             measure(
@@ -135,11 +135,11 @@ mod tests {
             measure("Perfect. See you then!"),
         ];
         let expected = [
-            Size::new(295.0, 38.0),
-            Size::new(351.0, 60.0),
-            Size::new(206.0, 38.0),
-            Size::new(196.0, 60.0),
-            Size::new(182.0, 38.0),
+            Size::new(306.0, 38.0),
+            Size::new(336.0, 82.0),
+            Size::new(213.0, 38.0),
+            Size::new(203.0, 60.0),
+            Size::new(189.0, 38.0),
         ];
 
         assert_eq!(measured, expected);

@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct TextLayoutKey {
+    omochi: bool,
     text: String,
     font_family: String,
     font_size_bits: u32,
@@ -17,6 +18,7 @@ pub(super) struct TextLayoutKey {
 impl TextLayoutKey {
     pub(super) fn new(command: &TextCommand, scale: f32) -> Self {
         Self {
+            omochi: crate::typography::omochi_type(),
             text: if command.cache_layout {
                 command.text.clone()
             } else {
@@ -894,7 +896,8 @@ fn draw_text_command(
                 .family(resolve_font_family(command.font_family.as_str()))
                 .weight(Weight(command.weight.clamp(1, 1000)));
 
-            buffer_with_font_system.set_text(
+            crate::typography::shape_label(
+                &mut buffer_with_font_system,
                 command.text.as_str(),
                 &attrs,
                 Shaping::Advanced,
@@ -919,7 +922,8 @@ fn draw_text_command(
         let attrs = Attrs::new()
             .family(resolve_font_family(command.font_family.as_str()))
             .weight(Weight(command.weight.clamp(1, 1000)));
-        buffer.set_text(
+        crate::typography::shape_label(
+            &mut buffer,
             command.text.as_str(),
             &attrs,
             Shaping::Advanced,

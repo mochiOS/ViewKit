@@ -56,6 +56,7 @@ const IMAGE_SMALL_RENDER_SUPERSAMPLE: f32 = 3.0;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct TextLayoutKey {
+    omochi: bool,
     text: String,
     font_family: String,
 
@@ -73,6 +74,7 @@ struct TextLayoutKey {
 impl TextLayoutKey {
     fn new(command: &TextCommand, scale: f32) -> Self {
         Self {
+            omochi: crate::typography::omochi_type(),
             text: command.text.clone(),
             font_family: command.font_family.clone(),
 
@@ -1157,7 +1159,8 @@ fn draw_text_command(
                 .family(resolve_font_family(command.font_family.as_str()))
                 .weight(Weight(command.weight.clamp(1, 1000)));
 
-            buffer_with_font_system.set_text(
+            crate::typography::shape_label(
+                &mut buffer_with_font_system,
                 command.text.as_str(),
                 &attrs,
                 Shaping::Advanced,

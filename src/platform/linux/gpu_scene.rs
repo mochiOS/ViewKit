@@ -68,6 +68,7 @@ pub(super) mod renderer {
 
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub(crate) struct TextLayoutKey {
+        omochi: bool,
         text: String,
         font_family: String,
         font_size_bits: u32,
@@ -82,6 +83,7 @@ pub(super) mod renderer {
     impl TextLayoutKey {
         pub(super) fn new(command: &TextCommand, scale: f32) -> Self {
             Self {
+                omochi: crate::typography::omochi_type(),
                 text: if command.cache_layout {
                     command.text.clone()
                 } else {

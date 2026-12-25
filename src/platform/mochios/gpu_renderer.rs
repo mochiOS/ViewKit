@@ -1079,7 +1079,8 @@ impl GpuSceneRenderer {
             let attrs = Attrs::new()
                 .family(resolve_font_family(command.font_family.as_str()))
                 .weight(Weight(command.weight.clamp(1, 1000)));
-            borrowed.set_text(
+            crate::typography::shape_label(
+                &mut borrowed,
                 command.text.as_str(),
                 &attrs,
                 Shaping::Advanced,
@@ -1107,7 +1108,8 @@ impl GpuSceneRenderer {
             let attrs = Attrs::new()
                 .family(resolve_font_family(command.font_family.as_str()))
                 .weight(Weight(command.weight.clamp(1, 1000)));
-            borrowed.set_text(
+            crate::typography::shape_label(
+                &mut borrowed,
                 command.text.as_str(),
                 &attrs,
                 Shaping::Advanced,

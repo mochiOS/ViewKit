@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn default_tooltip_matches_figma_size() {
+    fn tooltip_fits_optically_scaled_latin_text() {
         let mut text_measurer = TextMeasurer::new();
         let mut context = MeasureContext {
             theme: &Theme::LIGHT,
@@ -182,7 +182,7 @@ mod tests {
                 Constraints::loose(Size::new(f32::INFINITY, f32::INFINITY)),
                 &mut context,
             ),
-            Size::new(57.0, 24.0),
+            Size::new(59.0, 24.0),
         );
     }
 }
