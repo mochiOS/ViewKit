@@ -52,7 +52,7 @@ impl ControlMetrics {
 /// Density for native rows. Content may grow beyond the minimum when text wraps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RowDensity {
-    /// Dense pointer-driven lists, with 32px minimum height.
+    /// Dense pointer-driven lists, never taller than regular rows.
     Compact,
     /// Standard desktop rows, using the theme's list minimum.
     #[default]
@@ -64,7 +64,7 @@ impl RowDensity {
     /// Resolves the minimum logical height from the common spacing system.
     pub fn minimum_height(self, regular: f32) -> f32 {
         match self {
-            Self::Compact => FigmaTokens::SPACING.space_32,
+            Self::Compact => FigmaTokens::SPACING.space_32.min(regular * 0.8),
             Self::Regular => regular,
             Self::Touch => FigmaTokens::SPACING.space_64,
         }

@@ -49,7 +49,7 @@ impl<Content> Toolbar<Content> {
 
     fn padding(&self, theme: &Theme) -> (f32, f32) {
         match self.placement {
-            ToolbarPlacement::Top => (theme.spacing.extra_large, theme.spacing.small),
+            ToolbarPlacement::Top => (theme.toolbar_inset(), theme.spacing.small),
             ToolbarPlacement::Bottom => (theme.spacing.extra_large, theme.spacing.medium),
             ToolbarPlacement::Docked => (theme.design_system.docked_toolbar(theme).inset, 0.0),
         }
@@ -269,7 +269,7 @@ mod tests {
         Toolbar::bottom(Recorder(bottom.clone()))
             .paint(Rect::new(0.0, 0.0, 859.0, 56.0), &mut context);
 
-        assert_eq!(top.get(), Some(Rect::new(24.0, 8.0, 811.0, 32.0)));
+        assert_eq!(top.get(), Some(Rect::new(10.0, 8.0, 839.0, 32.0)));
         assert_eq!(bottom.get(), Some(Rect::new(24.0, 12.0, 811.0, 32.0)));
     }
     struct Intrinsic {
@@ -385,7 +385,7 @@ mod tests {
                 text_measurer: &mut text,
             },
         );
-        assert_eq!(frame.origin.x, bounds.origin.x + theme.spacing.extra_large);
+        assert_eq!(frame.origin.x, bounds.origin.x + theme.toolbar_inset());
         assert_eq!(
             frame.origin.y + measured.height * 0.5,
             bounds.origin.y + bounds.size.height * 0.5

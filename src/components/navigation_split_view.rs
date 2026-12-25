@@ -145,6 +145,16 @@ impl<Sidebar, Detail> NavigationSplitView<Sidebar, Detail> {
         self.sidebar_width(SidebarWidth::Fixed(width))
     }
 
+    /// Use the active navigation scale for the sidebar and reserve room for detail.
+    pub fn adaptive_sidebar(self, theme: &Theme) -> Self {
+        let ideal = theme.layout.navigation_sidebar_width;
+        self.flexible_sidebar(
+            (ideal - theme.spacing.extra_large).max(0.0),
+            ideal,
+            theme.layout.form_control_width.max(ideal),
+        )
+    }
+
     /// Constrains the leading region while allowing it to adapt to the
     /// available window width.
     pub fn flexible_sidebar(self, minimum: f32, ideal: f32, maximum: f32) -> Self {

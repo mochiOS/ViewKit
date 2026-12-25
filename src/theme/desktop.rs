@@ -167,3 +167,51 @@ mod tests {
         }
     }
 }
+
+/// The same dimensions drive layout, invalidation, pointer and keyboard targets.
+#[derive(Clone, Copy, Debug)]
+pub struct BannerMetrics {
+    pub width: f32,
+    pub height: f32,
+    pub margin: f32,
+    pub radius: CornerRadius,
+    pub icon: f32,
+    pub padding: f32,
+}
+
+impl Theme {
+    pub fn banner_metrics(&self) -> BannerMetrics {
+        match self.design_system {
+            DesignSystem::Omochi => BannerMetrics {
+                width: 300.0,
+                height: 92.0,
+                margin: 10.0,
+                radius: CornerRadius::Custom(14.0),
+                icon: self.layout.control_icon_size,
+                padding: self.spacing.medium,
+            },
+            DesignSystem::Material3Expressive => BannerMetrics {
+                width: 370.0,
+                height: 92.0,
+                margin: 14.0,
+                radius: self.surface.floating_radius,
+                icon: 44.0,
+                padding: 14.0,
+            },
+        }
+    }
+
+    pub fn toolbar_inset(&self) -> f32 {
+        match self.design_system {
+            DesignSystem::Omochi => self.button.horizontal_padding,
+            DesignSystem::Material3Expressive => self.spacing.extra_large,
+        }
+    }
+
+    pub fn context_menu_min_width(&self) -> f32 {
+        match self.design_system {
+            DesignSystem::Omochi => 202.0,
+            DesignSystem::Material3Expressive => 220.0,
+        }
+    }
+}

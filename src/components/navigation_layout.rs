@@ -43,7 +43,7 @@ impl NavigationLayout {
             bounds,
             context.theme.layout.top_bar_height,
             context.theme.layout.navigation_sidebar_width,
-            context.theme.spacing.extra_large,
+            context.theme.toolbar_inset(),
             context.theme.spacing.small,
             context.theme.spacing.medium,
             context.theme.spacing.large,
@@ -191,7 +191,7 @@ impl View for NavigationLayout {
             bounds,
             context.theme.layout.top_bar_height,
             context.theme.layout.navigation_sidebar_width,
-            context.theme.spacing.extra_large,
+            context.theme.toolbar_inset(),
             context.theme.spacing.small,
             context.theme.spacing.medium,
             context.theme.spacing.large,
@@ -289,7 +289,7 @@ mod tests {
 
         layout.paint(Rect::new(0.0, 0.0, 1040.0, 700.0), &mut context);
 
-        assert_eq!(toolbar.get(), Some(Rect::new(24.0, 8.0, 992.0, 26.0)));
+        assert_eq!(toolbar.get(), Some(Rect::new(10.0, 8.0, 1020.0, 26.0)));
         assert_eq!(sidebar.get(), Some(Rect::new(12.0, 58.0, 160.0, 626.0)));
         assert_eq!(detail.get(), Some(Rect::new(184.0, 42.0, 856.0, 658.0)));
         let corner_index = display_list.commands().iter().position(|command| matches!(command,
@@ -382,7 +382,7 @@ mod tests {
                     _ => None,
                 })
                 .unwrap();
-            assert_eq!(title.origin.x, 10.0 + theme.spacing.extra_large);
+            assert_eq!(title.origin.x, 10.0 + theme.toolbar_inset());
             assert_eq!(
                 title.origin.y + title.size.height * 0.5,
                 20.0 + theme.layout.top_bar_height * 0.5

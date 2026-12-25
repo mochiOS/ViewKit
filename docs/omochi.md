@@ -183,15 +183,14 @@ Ghost・Custom、Dock・システムバー・メニューなどに埋め込ま�
 
 | 寸法 | 初期値と根拠 |
 |---|---|
-| 標準ボタンの高さ | 30px（参照の本体。SVG外側の余白を含めない） |
-| 標準ボタンの曲率 | 9px（参照） |
+| 標準ボタンの高さ | 24px |
+| 標準ボタンの角半径 | 6px |
 | 標準ボタンの文字 | 13px（参照。フォントファミリーは既存テーマ） |
 | 小／大の高さ | 24／32px（既存Spacingに基づく調整案） |
-| 標準の左右余白 | 12px（デスクトップの密度のための調整案。従来18px） |
+| 標準の左右余白 | 10px |
 | 自動幅の下限 | 64px（既存Spacingに基づく調整案。明示幅を優先） |
 
-標準寸法は`theme.controls`にまとめています。色・標準アイコン・Figmaエクスポートは
-変更していません。参照値と今回の調整案は区別し、Kinakoの最終確定値とは扱いません。
+標準寸法は `theme.controls` と `theme.button` から取得します。
 ViewKit Testに3サイズと、動きあり／なしの比較欄を設けています。
 
 Nodeで元のJavaScriptを評価した数値をテストへ保存し、クリープ・回復・局所変形の
@@ -236,8 +235,7 @@ this metric. Non-text content falls back to its bottom edge. Existing centered
 stacks retain their behavior; use baseline alignment for label/value lines.
 
 `ListRow::density(RowDensity::{Compact, Regular, Touch})` selects common row
-metrics. The regular desktop minimum follows the toolbar-height token (48px),
-compact rows use 32px, and touch rows use 64px. These are minimums; wrapped text,
+metrics. The omochi desktop minimum is 30px, compact rows use 24px and touch rows use 64px. These are minimums; wrapped text,
 subtitles, and larger accessibility text continue to grow. Sidebar selections
 use the same semantic corner radius as other row controls.
 

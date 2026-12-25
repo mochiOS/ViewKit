@@ -102,7 +102,7 @@ impl<Id: Clone + Eq> ActionToolbar<Id> {
             let tokens = theme.design_system.docked_toolbar(theme);
             (tokens.inset, tokens.spacing)
         } else {
-            (theme.spacing.extra_large, theme.spacing.extra_small)
+            (theme.toolbar_inset(), theme.spacing.extra_small)
         }
     }
     fn intrinsic_content(&self, context: &mut MeasureContext<'_>) -> (Size, Vec<f32>, f32) {
@@ -472,7 +472,7 @@ mod tests {
         let mut text = TextMeasurer::new();
         text.set_font_scale(2.0);
         let toolbar = fixture(ActionToolbarState::new(), Rc::new(Cell::new(0)), true);
-        let bounds = Rect::new(0.0, 0.0, 260.0, 48.0);
+        let bounds = Rect::new(0.0, 0.0, 212.0 + theme.toolbar_inset() * 2.0, theme.layout.top_bar_height);
         let mut commands = crate::draw_command::DisplayList::new();
         toolbar.paint(
             bounds,

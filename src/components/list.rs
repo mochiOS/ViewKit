@@ -345,7 +345,12 @@ impl ListRow {
             );
         }
 
-        Padding::all(self.density.padding(theme.list.row_padding)).content(row)
+        let horizontal = self.density.padding(theme.list.row_padding);
+        let vertical = match theme.design_system {
+            crate::theme::DesignSystem::Omochi => self.density.padding(theme.spacing.extra_small),
+            crate::theme::DesignSystem::Material3Expressive => horizontal,
+        };
+        Padding::symmetric(horizontal, vertical).content(row)
     }
 
     fn button(&self, theme: &Theme, active: bool) -> Button {

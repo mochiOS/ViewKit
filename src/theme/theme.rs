@@ -199,6 +199,14 @@ impl Theme {
     // Reapply component geometry when accent-dependent palettes are rebuilt.
     const fn omochi_components(mut self) -> Self {
         use super::CornerRadius;
+        self.surface.floating_background = self.colors.elevated_surface.with_alpha(245);
+        self.surface.floating_border = self.colors.text_primary.with_alpha(31);
+        self.shadows.floating = super::ShadowSet::single(super::Shadow::new(
+            Color::BLACK.with_alpha(8), 0.0, 1.0, 3.0, 0.0,
+        ));
+        self.shell.panel_background = self.surface.floating_background;
+        self.shell.panel_border = self.surface.floating_border;
+        self.shell.panel_shadow = self.shadows.floating;
         self.button.height = self.controls.height;
         self.button.radius = CornerRadius::Custom(6.0);
         self.button.horizontal_padding = 10.0;
@@ -381,7 +389,8 @@ mod tests {
             assert_eq!(theme.shell.panel_background, theme.surface.floating_background);
             assert_eq!(theme.shell.panel_border, theme.surface.floating_border);
             assert_eq!(Some(theme.shell.panel_shadow), theme.surface.floating_shadow.resolve(&theme.shadows));
-            assert!(theme.surface.shadow_outset(&theme.shadows) >= 16.0);
+            assert_eq!(theme.surface.shadow_outset(&theme.shadows), 4.0);
+            assert_eq!(theme.surface.floating_background.alpha, 245);
             assert_eq!(theme.shell.window_background.alpha, 255);
         }
     }
