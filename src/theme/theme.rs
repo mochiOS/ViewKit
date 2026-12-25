@@ -207,10 +207,7 @@ impl Theme {
         self.shell.panel_background = self.surface.floating_background;
         self.shell.panel_border = self.surface.floating_border;
         self.shell.panel_shadow = self.shadows.floating;
-        self.button.height = self.controls.height;
-        self.button.radius = CornerRadius::Custom(6.0);
-        self.button.horizontal_padding = 10.0;
-        self.text_field.radius = self.button.radius;
+        self.text_field.radius = CornerRadius::Custom(6.0);
         self.text_field.horizontal_padding = self.spacing.small;
         self.text_field.text_offset_y = Self::LABEL_OFFSET;
         self.picker.horizontal_padding = self.text_field.horizontal_padding;
@@ -233,14 +230,6 @@ impl Theme {
     }
 
     const LABEL_OFFSET: f32 = 1.5;
-
-    pub(crate) fn label_offset(&self, available: f32) -> f32 {
-        if self.button_design == ButtonDesign::Omochi {
-            Self::LABEL_OFFSET.min(available.max(0.0))
-        } else {
-            0.0
-        }
-    }
 
     pub const MATERIAL_LIGHT: Self = super::material3::theme(Self::BASE_LIGHT);
     pub const MATERIAL_DARK: Self = super::material3::theme(Self::BASE_DARK);

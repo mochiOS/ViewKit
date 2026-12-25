@@ -69,6 +69,13 @@ impl ButtonSize {
     }
 
     pub(crate) const fn height(self, theme: &Theme) -> f32 {
+        if let (Self::Medium, crate::theme::ButtonDesign::Omochi) = (self, theme.button_design) {
+            return if theme.controls.height > theme.button.height {
+                theme.controls.height
+            } else {
+                theme.button.height
+            };
+        }
         self.control_size().height(&theme.controls)
     }
 
@@ -449,12 +456,20 @@ impl Button {
         }
     }
 
+    fn surface_height(&self, theme: &Theme) -> f32 {
+        if self.toolbar && self.size == ButtonSize::Medium {
+            theme.controls.height
+        } else {
+            self.size.height(theme)
+        }
+    }
+
     pub(super) fn horizontal_padding(&self, theme: &Theme) -> f32 {
         // Symbol-only buttons share IconButton's square target and padding.
         if self.leading_symbol.is_some()
             && self.label.as_ref().is_some_and(|label| label.is_empty())
         {
-            return ((self.size.height(theme) - self.symbol_size(theme)) * 0.5).max(0.0);
+            return ((self.surface_height(theme) - self.symbol_size(theme)) * 0.5).max(0.0);
         }
         if self.toolbar {
             if self.label.as_ref().is_some_and(|label| label.is_empty()) {
@@ -920,8 +935,7 @@ impl Button {
                     .min(row.size.height);
                 let text_bounds = Rect::new(
                     row.origin.x + icon_size + gap,
-                    row.origin.y + (row.size.height - height) * self.label_vertical_factor()
-                        + context.theme.label_offset((row.size.height - height) * (1.0 - self.label_vertical_factor())),
+                    row.origin.y + (row.size.height - height) * self.label_vertical_factor(),
                     available.min(natural.width),
                     height,
                 );
@@ -957,7 +971,7 @@ impl Button {
 
             let text_bounds = Rect::new(
                 bounds.origin.x + horizontal_padding,
-                text_y + context.theme.label_offset(bounds.origin.y + bounds.size.height - text_y - text_height),
+                text_y,
                 (bounds.size.width - horizontal_padding * 2.0).max(0.0),
                 text_height,
             );
@@ -1226,7 +1240,7 @@ impl View for Button {
 
     fn measure(&self, constraints: Constraints, context: &mut MeasureContext<'_>) -> Size {
         let horizontal_padding = self.horizontal_padding(context.theme);
-        let intrinsic_height = self.size.height(context.theme);
+        let intrinsic_height = self.surface_height(context.theme);
         let target = if context.theme.controls.small_height >= context.theme.controls.touch_height {
             context.theme.controls.touch_height
         } else { 0.0 };
@@ -1297,7 +1311,7 @@ impl View for Button {
 
             (measured.width + symbol_width + horizontal_padding * 2.0).max(
                 if self.toolbar && label.is_empty() {
-                    self.size.height(context.theme)
+                    self.surface_height(context.theme)
                 } else if self.size == ButtonSize::Small
                     || self.toolbar
                     || (label.is_empty() && self.leading_symbol.is_some())
@@ -1384,7 +1398,7 @@ mod tests {
             ButtonSize::Small.height(&theme),
             theme.controls.small_height
         );
-        assert_eq!(ButtonSize::Medium.height(&theme), theme.controls.height);
+        assert_eq!(ButtonSize::Medium.height(&theme), theme.button.height);
         assert_eq!(
             ButtonSize::Large.height(&theme),
             theme.controls.large_height
@@ -1398,7 +1412,7 @@ mod tests {
             theme.layout.control_icon_size
         );
         assert_eq!(ButtonSize::Small.height(&theme), 24.0);
-        assert_eq!(ButtonSize::Medium.height(&theme), 24.0);
+        assert_eq!(ButtonSize::Medium.height(&theme), 30.0);
         assert_eq!(ButtonSize::Large.height(&theme), 32.0);
         assert_eq!(
             ButtonSize::Large.icon_size(&theme),
@@ -1702,7 +1716,7 @@ mod compatibility_tests {
             ButtonSize::Small.height(&theme),
             theme.controls.small_height
         );
-        assert_eq!(ButtonSize::Medium.height(&theme), theme.controls.height);
+        assert_eq!(ButtonSize::Medium.height(&theme), theme.button.height);
         assert_eq!(
             ButtonSize::Large.height(&theme),
             theme.controls.large_height
@@ -1855,14 +1869,14 @@ mod compatibility_tests {
             })
             .unwrap();
         let icon = button.size.icon_size(&theme);
-        let gap = theme.spacing.small;
+        let gap = theme.spacing.extra_small;
         let left = text.bounds.origin.x - icon - gap;
         let right = text.bounds.origin.x + text.bounds.size.width;
         assert!((left + right - (bounds.origin.x * 2.0 + bounds.size.width)).abs() < 0.1);
         assert!(left >= bounds.origin.x + button.size.horizontal_padding(&theme));
         assert!(
             (text.bounds.origin.y + text.bounds.size.height / 2.0
-                - (bounds.origin.y + bounds.size.height / 2.0 + 1.5))
+                - (bounds.origin.y + bounds.size.height / 2.0))
                 .abs()
                 < 0.1
         );
@@ -1979,7 +1993,7 @@ mod compatibility_tests {
             (symbol.width
                 - plain.width
                 - ButtonSize::Small.icon_size(&theme)
-                - theme.spacing.small)
+                - theme.spacing.extra_small)
                 .abs()
                 < 0.1
         );
