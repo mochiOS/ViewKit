@@ -289,9 +289,9 @@ mod tests {
 
         layout.paint(Rect::new(0.0, 0.0, 1040.0, 700.0), &mut context);
 
-        assert_eq!(toolbar.get(), Some(Rect::new(24.0, 8.0, 992.0, 32.0)));
-        assert_eq!(sidebar.get(), Some(Rect::new(12.0, 64.0, 216.0, 620.0)));
-        assert_eq!(detail.get(), Some(Rect::new(240.0, 48.0, 800.0, 652.0)));
+        assert_eq!(toolbar.get(), Some(Rect::new(24.0, 8.0, 992.0, 26.0)));
+        assert_eq!(sidebar.get(), Some(Rect::new(12.0, 58.0, 160.0, 626.0)));
+        assert_eq!(detail.get(), Some(Rect::new(184.0, 42.0, 856.0, 658.0)));
         let corner_index = display_list.commands().iter().position(|command| matches!(command,
             DrawCommand::PushRoundedCornersClip { rect, radii }
                 if *rect == detail.get().unwrap() && *radii == [Theme::LIGHT.radius.extra_large, 0.0, 0.0, 0.0]

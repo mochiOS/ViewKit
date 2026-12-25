@@ -359,7 +359,7 @@ mod tests {
                     }
                 )
                 .height,
-            48.0
+            42.0
         );
         toolbar.paint(
             bounds,

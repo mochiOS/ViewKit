@@ -59,7 +59,7 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub const LIGHT: Self = Self {
+    const BASE_LIGHT: Self = Self {
         design_system: DesignSystem::Omochi,
         prominent_window_controls: false,
         show_button_boundaries: false,
@@ -110,7 +110,7 @@ impl Theme {
         shell: ShellTokens::LIGHT,
         browser: BrowserTokens::from_colors(colors_from_figma(FigmaTokens::LIGHT, false)),
     };
-    pub const DARK: Self = Self {
+    const BASE_DARK: Self = Self {
         design_system: DesignSystem::Omochi,
         prominent_window_controls: false,
         show_button_boundaries: false,
@@ -161,8 +161,81 @@ impl Theme {
         shell: ShellTokens::DARK,
         browser: BrowserTokens::from_colors(colors_from_figma(FigmaTokens::DARK, true)),
     };
-    pub const MATERIAL_LIGHT: Self = super::material3::theme(Self::LIGHT);
-    pub const MATERIAL_DARK: Self = super::material3::theme(Self::DARK);
+    pub const LIGHT: Self = Self::BASE_LIGHT.omochi_metrics();
+    pub const DARK: Self = Self::BASE_DARK.omochi_metrics();
+
+    // Keep the independent Material recipe on the unmodified base metrics.
+    const fn omochi_metrics(mut self) -> Self {
+        self.typography.title_medium.size = 17.0;
+        self.typography.title_medium.weight = crate::typography::FontWeight(600);
+        self.typography.title_medium.line_height = 24.0;
+        self.typography.body.size = 15.0;
+        self.typography.body.line_height = 20.0;
+        self.typography.label.size = self.controls.font_size;
+        self.typography.label.line_height = self.controls.line_height;
+        self.typography.caption.size = 12.0;
+
+        self.controls.height = self.spacing.extra_large;
+        self.layout.control_height = self.controls.height;
+        self.layout.icon_button_size = self.controls.height;
+        self.layout.navigation_sidebar_width = 184.0;
+        self.layout.top_bar_height = 42.0;
+        self.layout.toolbar_navigation_width = self.layout.top_bar_height * 3.0;
+        self.layout.page_margin = self.spacing.medium;
+        self.layout.section_gap = self.spacing.large;
+        self.layout.list_row_height = 30.0;
+        self.layout.list_leading_size = self.layout.control_icon_size;
+        self.layout.checkbox_radius = 3.0;
+        self.layout.radio_size = self.layout.checkbox_size;
+        self.layout.switch_track_width = 28.0;
+        self.layout.switch_track_height = 16.0;
+        self.layout.switch_knob_width = 12.0;
+        self.layout.switch_knob_height = 12.0;
+        self.layout.switch_pressed_knob_width = 15.0;
+        self.layout.dialog_width = 392.0;
+        self.omochi_components()
+    }
+
+    // Reapply component geometry when accent-dependent palettes are rebuilt.
+    const fn omochi_components(mut self) -> Self {
+        use super::CornerRadius;
+        self.button.height = self.controls.height;
+        self.button.radius = CornerRadius::Custom(6.0);
+        self.button.horizontal_padding = 10.0;
+        self.text_field.radius = self.button.radius;
+        self.text_field.horizontal_padding = self.spacing.small;
+        self.text_field.text_offset_y = Self::LABEL_OFFSET;
+        self.picker.horizontal_padding = self.text_field.horizontal_padding;
+        self.picker.radius = self.text_field.radius;
+        self.list.row_padding = 9.0;
+        self.list.selected_foreground = self.colors.text_primary;
+        self.dialog.padding = 18.0;
+        self.dialog.radius = CornerRadius::Custom(24.0);
+        self.menu.compact_row_height = 28.0;
+        self.menu.compact_padding = 7.0;
+        self.menu.compact_radius = 16.0;
+        self.menu.surface_radius = CornerRadius::Custom(self.menu.compact_radius);
+        self.popover.radius = self.menu.surface_radius;
+        self.tooltip.radius = CornerRadius::Custom(8.0);
+        self.tabs.height = 28.0;
+        self.tabs.horizontal_padding = 18.0;
+        self.tabs.indicator_inset = 0.0;
+        self.progress_bar.track_height = Some(self.layout.range_track_height);
+        self
+    }
+
+    const LABEL_OFFSET: f32 = 1.5;
+
+    pub(crate) fn label_offset(&self, available: f32) -> f32 {
+        if self.button_design == ButtonDesign::Omochi {
+            Self::LABEL_OFFSET.min(available.max(0.0))
+        } else {
+            0.0
+        }
+    }
+
+    pub const MATERIAL_LIGHT: Self = super::material3::theme(Self::BASE_LIGHT);
+    pub const MATERIAL_DARK: Self = super::material3::theme(Self::BASE_DARK);
     pub const DEFAULT: Self = Self::LIGHT;
 
     pub const fn is_dark(self) -> bool {
@@ -200,7 +273,7 @@ impl Theme {
         self.shell.selection_soft = accent.with_alpha(if dark { 48 } else { 28 });
         self.shell.selection_border = accent.with_alpha(if dark { 112 } else { 72 });
         self.browser.selection = accent;
-        self.recolor_components()
+        self.recolor_components().omochi_components()
     }
 
     pub(super) const fn recolor_components(mut self) -> Self {

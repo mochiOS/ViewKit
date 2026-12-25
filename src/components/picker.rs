@@ -186,14 +186,16 @@ impl PickerContent {
             .picker
             .horizontal_padding
             .min(bounds.size.width.max(0.) * 0.5);
-        let available = (bounds.size.width - padding * 2.).max(0.);
+        // Optical normalization can extend the chevron SVG beyond its ink.
+        let trailing = padding.max(theme.spacing.medium).min(bounds.size.width - padding);
+        let available = (bounds.size.width - padding - trailing).max(0.);
         let icon = theme
             .layout
             .compact_icon_size
             .min(available)
             .min(bounds.size.height.max(0.));
         let indicator = Rect::new(
-            bounds.origin.x + bounds.size.width - padding - icon,
+            bounds.origin.x + bounds.size.width - trailing - icon,
             bounds.origin.y + (bounds.size.height - icon) * 0.5,
             icon,
             icon,
@@ -248,6 +250,9 @@ impl View for PickerContent {
             .accessibility_hidden(true)
             .color(foreground)
             .paint(text, context);
+        if indicator.size.width <= 0.0 {
+            return;
+        }
         Icon::new(SymbolName::ChevronDown)
             .size(indicator.size.width)
             .color(if self.enabled {

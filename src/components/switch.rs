@@ -840,14 +840,16 @@ mod tests {
     use crate::view::{PaintContext, RedrawSchedule, View};
 
     #[test]
-    fn default_thumb_is_slightly_wider_than_tall() {
+    fn default_thumb_is_circular() {
         let metrics = SwitchMetrics::from_theme(&Theme::LIGHT);
-        assert!(metrics.knob_width > metrics.knob_height);
+        assert_eq!(metrics.knob_width, metrics.knob_height);
     }
 
     #[test]
     fn thumb_uses_switch_specific_geometry_tokens() {
         let mut theme = Theme::LIGHT;
+        theme.layout.switch_track_height = 20.0;
+        theme.layout.switch_track_width = 40.0;
         theme.layout.switch_knob_height = 16.0;
         theme.layout.switch_knob_width = 20.0;
         theme.layout.switch_pressed_knob_width = 24.0;

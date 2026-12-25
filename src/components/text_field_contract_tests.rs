@@ -61,7 +61,7 @@ fn scaled_text_and_symbols_share_the_field_center_at_every_control_size() {
                     let command = text(&list);
                     assert_eq!(
                         command.bounds.origin.y + command.line_height * 0.5,
-                        bounds.origin.y + bounds.size.height * 0.5
+                        bounds.origin.y + bounds.size.height * 0.5 + theme.text_field.text_offset_y
                     );
                     let geometry = field.geometry(bounds, &theme, &theme.typography, scale);
                     assert!(geometry.viewport.origin.x >= bounds.origin.x);

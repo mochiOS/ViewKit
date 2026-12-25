@@ -143,7 +143,7 @@ mod tests {
 
         view.paint(Rect::new(0.0, 0.0, 859.0, 640.0), &mut context);
 
-        assert_eq!(recorded.get(), Some(Rect::new(69.5, 40.0, 720.0, 560.0)));
+        assert_eq!(recorded.get(), Some(Rect::new(69.5, 12.0, 720.0, 616.0)));
     }
 
     #[test]
@@ -161,7 +161,7 @@ mod tests {
 
         view.paint(Rect::new(0.0, 0.0, 859.0, 640.0), &mut context);
 
-        assert_eq!(recorded.get(), Some(Rect::new(109.5, 40.0, 640.0, 560.0)));
+        assert_eq!(recorded.get(), Some(Rect::new(109.5, 12.0, 640.0, 616.0)));
     }
     #[test]
     fn pane_uses_chrome_inset_without_a_document_width_cap() {

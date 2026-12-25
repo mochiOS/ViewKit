@@ -1604,12 +1604,12 @@ mod tests {
             .map(|point| point.y)
             .fold(f32::NEG_INFINITY, f32::max);
 
-        assert_eq!(minimum_x, -46.0);
-        assert_eq!(maximum_x, 46.0);
-        assert_eq!(minimum_y, -17.5);
-        assert_eq!(maximum_y, 23.5);
-        assert!(points.contains(&Point::new(-34.0, 23.5)));
-        assert!(points.contains(&Point::new(34.0, 23.5)));
+        assert_eq!(minimum_x, -50.0);
+        assert_eq!(maximum_x, 50.0);
+        assert_eq!(minimum_y, -11.0);
+        assert_eq!(maximum_y, 17.0);
+        assert!(points.contains(&Point::new(-34.0, 17.0)));
+        assert!(points.contains(&Point::new(34.0, 17.0)));
     }
 
     #[test]

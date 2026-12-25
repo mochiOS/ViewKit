@@ -157,7 +157,7 @@ mod tests {
                 Constraints::loose(Size::new(f32::INFINITY, f32::INFINITY)),
                 &mut context,
             ),
-            Size::new(360.0, 200.0),
+            Size::new(392.0, 200.0),
         );
     }
 }

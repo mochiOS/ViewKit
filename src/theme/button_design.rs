@@ -147,7 +147,7 @@ impl ButtonDesign {
 
     pub(crate) fn icon_gap(self, theme: &Theme) -> f32 {
         match self {
-            Self::Omochi => theme.spacing.extra_small,
+            Self::Omochi => theme.spacing.small,
             Self::Material3Expressive => 8.0,
         }
     }
