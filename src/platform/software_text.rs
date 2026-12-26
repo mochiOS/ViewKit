@@ -2,8 +2,63 @@
 use crate::draw_command::TextCommand;
 use crate::typography::layout::TextLayoutKey;
 use cosmic_text::{Buffer, Color as CosmicColor, FontSystem, SwashCache};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use tiny_skia::{Mask, Pixmap, Rect as SkiaRect};
+
+// Bound both owned bitmap allocations and entries with no raster (spaces,
+// missing glyphs). Eviction is incremental so one miss never flushes a page.
+const BITMAP_BYTES: usize = 2 * 1024 * 1024;
+const GLYPHS: usize = 4096;
+
+#[derive(Debug)]
+pub(crate) struct GlyphCache {
+    pub(crate) raster: SwashCache,
+    order: VecDeque<cosmic_text::CacheKey>,
+    bytes: usize,
+}
+
+impl Default for GlyphCache {
+    fn default() -> Self {
+        Self {
+            raster: SwashCache::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+        }
+    }
+}
+
+impl GlyphCache {
+    fn with_pixels(
+        &mut self,
+        fonts: &mut FontSystem,
+        key: cosmic_text::CacheKey,
+        color: CosmicColor,
+        draw: impl FnMut(i32, i32, CosmicColor),
+    ) {
+        let previous = self.raster.image_cache.len();
+        self.raster.with_pixels(fonts, key, color, draw);
+        if self.raster.image_cache.len() == previous {
+            return;
+        }
+        let size = self.raster.image_cache[&key]
+            .as_ref()
+            .map_or(0, |image| image.data.capacity());
+        if size > BITMAP_BYTES {
+            self.raster.image_cache.remove(&key);
+            return;
+        }
+        self.order.push_back(key);
+        self.bytes += size;
+        while self.bytes > BITMAP_BYTES || self.order.len() > GLYPHS {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(Some(image)) = self.raster.image_cache.remove(&old) {
+                self.bytes -= image.data.capacity();
+            }
+        }
+    }
+}
 
 pub(crate) fn blend_premultiplied(target: &mut [u8], source: [u8; 4], factor: u32) {
     let Some(pixel) = target.get(..4).and_then(|p| <[u8; 4]>::try_from(p).ok()) else {
@@ -26,7 +81,7 @@ pub(crate) fn multiply_channel(first: u8, second: u8) -> u8 {
 pub(crate) fn draw_text_command(
     pixmap: &mut Pixmap,
     font_system: &mut FontSystem,
-    swash_cache: &mut SwashCache,
+    swash_cache: &mut GlyphCache,
     layout_cache: &mut HashMap<TextLayoutKey, Buffer>,
     command: &TextCommand,
     scale: f32,
@@ -155,7 +210,7 @@ mod software_text_tests {
     #[test]
     fn text_opacity_scales_coverage_even_with_cached_glyphs() {
         let mut fonts = crate::font::create_font_system();
-        let mut raster = SwashCache::new();
+        let mut raster = GlyphCache::default();
         let mut layouts = HashMap::new();
         let mut pixmap = Pixmap::new(400, 52).unwrap();
         let mut command = TextCommand {
@@ -184,5 +239,45 @@ mod software_text_tests {
             let max = pixmap.data().chunks_exact(4).map(|p| p[3]).max().unwrap();
             assert_eq!(max, alpha);
         }
+    }
+    #[test]
+    fn scrolling_through_cjk_bounds_retained_raster_bytes() {
+        let mut fonts = crate::font::create_font_system();
+        let mut raster = GlyphCache::default();
+        let mut layouts = HashMap::new();
+        let mut pixmap = Pixmap::new(1600, 80).unwrap();
+        for start in (0x4e00..0x5600).step_by(24) {
+            let command = TextCommand {
+                text: (start..start + 24).filter_map(char::from_u32).collect(),
+                bounds: crate::geometry::Rect::new(0., 0., 1600., 80.),
+                cache_layout: false,
+                font_family: "sans-serif".into(),
+                font_size: 60.,
+                line_height: 72.,
+                weight: 400,
+                alignment: crate::typography::TextAlignment::Start,
+                color: Color::BLACK,
+            };
+            draw_text_command(
+                &mut pixmap,
+                &mut fonts,
+                &mut raster,
+                &mut layouts,
+                &command,
+                1.,
+                None,
+            );
+        }
+        let retained: usize = raster
+            .raster
+            .image_cache
+            .values()
+            .flatten()
+            .map(|image| image.data.capacity())
+            .sum();
+        assert_eq!(retained, raster.bytes);
+        assert!(retained > 0 && retained <= BITMAP_BYTES);
+        assert_eq!(raster.order.len(), raster.raster.image_cache.len());
+        assert!(raster.order.len() <= GLYPHS);
     }
 }

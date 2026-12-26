@@ -46,6 +46,7 @@ use gpu_renderer::GpuSceneRenderer;
 use present::damage_token_request;
 use renderer::render_display_list;
 use crate::typography::layout::TextLayoutKey;
+use crate::platform::software_text::GlyphCache;
 pub use renderer::{render_offscreen_xrgb, render_offscreen_xrgb_with_text};
 use surface::{
     CompositorSurface, attach_buffer, attach_gpu_scene, renderer_caps, set_cursor_image,
@@ -291,7 +292,7 @@ impl DesktopBackground {
         // fallback and user fonts cannot affect its pixels and blocks the UI.
         let mut font_system =
             FontSystem::new_with_locale_and_db(String::new(), cosmic_text::fontdb::Database::new());
-        let mut swash_cache = SwashCache::new();
+        let mut swash_cache = GlyphCache::default();
         let mut text_layout_cache = HashMap::new();
         let mut pixmap = None;
         let mut clip_masks = Vec::new();
@@ -364,7 +365,7 @@ where
     config: WindowConfig,
     font_system: Option<FontSystem>,
     font_watcher: crate::font::FontWatcher,
-    swash_cache: SwashCache,
+    swash_cache: GlyphCache,
     text_layout_cache: HashMap<TextLayoutKey, Buffer>,
     metrics: BackendMetrics,
     renderer_diagnostics: bool,
@@ -470,7 +471,7 @@ where
             config,
             font_system: None,
             font_watcher: crate::font::FontWatcher::new(),
-            swash_cache: SwashCache::new(),
+            swash_cache: GlyphCache::default(),
             text_layout_cache: HashMap::new(),
             metrics: BackendMetrics::default(),
             renderer_diagnostics: std::env::var_os("VIEWKIT_RENDERER_DIAGNOSTICS").is_some()
@@ -682,7 +683,7 @@ where
 
             if self.font_watcher.revision_changed() {
                 self.font_system = None;
-                self.swash_cache = SwashCache::new();
+                self.swash_cache = GlyphCache::default();
                 self.text_layout_cache.clear();
                 for state in &mut windows {
                     state.gpu_renderer.invalidate_fonts();
@@ -778,7 +779,7 @@ where
                         .set_input_regions(display_list.input_regions())?;
                     if self.font_watcher.display_changed(&display_list) {
                         self.font_system = Some(create_font_system());
-                        self.swash_cache = SwashCache::new();
+                        self.swash_cache = GlyphCache::default();
                         self.text_layout_cache.clear();
                         state.gpu_renderer.invalidate_fonts();
                         for other in &mut windows {
@@ -804,7 +805,7 @@ where
                             self.font_system
                                 .as_mut()
                                 .ok_or(MochiOsBackendError::InvalidWindowSize)?,
-                            &mut self.swash_cache,
+                            &mut self.swash_cache.raster,
                             &mut self.text_layout_cache,
                             state.config.fullscreen,
                             &mut state.gpu_scene,

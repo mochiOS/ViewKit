@@ -1,5 +1,5 @@
 //! softbufferとtiny-skiaを使用したLinux向けソフトウェアレンダラー
-use crate::platform::software_text::{draw_text_command, multiply_channel};
+use crate::platform::software_text::{GlyphCache, draw_text_command, multiply_channel};
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -22,7 +22,7 @@ use crate::renderer::{Renderer, Viewport};
 use crate::theme::Color;
 use crate::typography::layout::TextLayoutKey;
 use cosmic_text::{
-    Buffer, FontSystem, SwashCache,
+    Buffer, FontSystem,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -60,7 +60,7 @@ pub struct SoftwareRenderer {
     pixmap: Option<Pixmap>,
     font_system: FontSystem,
     font_watcher: crate::font::FontWatcher,
-    swash_cache: SwashCache,
+    swash_cache: GlyphCache,
     text_layout_cache: HashMap<TextLayoutKey, Buffer>,
     present_pixels: Vec<u32>,
     suppress_present: bool,
@@ -80,7 +80,7 @@ impl SoftwareRenderer {
             pixmap: None,
             font_system: create_font_system(),
             font_watcher: crate::font::FontWatcher::new(),
-            swash_cache: SwashCache::new(),
+            swash_cache: GlyphCache::default(),
             text_layout_cache: HashMap::new(),
             present_pixels: Vec::new(),
             suppress_present: false,
@@ -159,7 +159,7 @@ impl Renderer for SoftwareRenderer {
     ) -> Result<(), Self::Error> {
         let dirty_bounds = if self.font_watcher.display_changed(display_list) {
             self.font_system = create_font_system();
-            self.swash_cache = SwashCache::new();
+            self.swash_cache = GlyphCache::default();
             self.text_layout_cache.clear();
             self.viewport.logical_bounds()
         } else { dirty_bounds };

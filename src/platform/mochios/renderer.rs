@@ -7,7 +7,7 @@ pub(super) fn render_display_list(
     dirty_bounds: Rect,
     display_list: &DisplayList,
     font_system: &mut FontSystem,
-    swash_cache: &mut SwashCache,
+    swash_cache: &mut GlyphCache,
     text_layout_cache: &mut HashMap<TextLayoutKey, Buffer>,
     pixmap: &mut Option<Pixmap>,
     clip_masks: &mut Vec<Mask>,
@@ -443,7 +443,7 @@ fn render_offscreen_with_font_system(
     font_system: &mut FontSystem,
 ) -> Result<Vec<u32>, MochiOsBackendError> {
     let viewport = Viewport::new(Size::new(width as f32, height as f32), width, height, 1.0);
-    let mut swash_cache = SwashCache::new();
+    let mut swash_cache = GlyphCache::default();
     let mut text_layout_cache = HashMap::new();
     let mut pixmap = None;
     let mut clip_masks = Vec::new();
