@@ -133,6 +133,11 @@ impl TextEditorInteractionState {
         self.inner.borrow().value.clone()
     }
 
+    /// 本文を複製せずに参照します。コールバック内では編集状態を変更できません。
+    pub fn with_value<R>(&self, read: impl FnOnce(&str) -> R) -> R {
+        read(&self.inner.borrow().value)
+    }
+
     pub fn set_value(&self, value: impl Into<String>) {
         let value = normalize_newlines(value.into());
         let mut inner = self.inner.borrow_mut();
@@ -2896,6 +2901,20 @@ mod tests {
         assert_eq!(state.value(), "ab");
         assert!(state.undo());
         assert_eq!(state.value(), "");
+    }
+
+    #[test]
+    fn reading_text_borrows_the_normalized_document_without_changing_selection() {
+        let state = TextEditorInteractionState::new();
+        state.set_value("文\r\nabc");
+        state.set_selection(4..7);
+        let revision = state.revision();
+        state.with_value(|text| {
+            assert_eq!(text, "文\nabc");
+            assert_eq!(text.as_ptr(), state.inner.borrow().value.as_ptr());
+        });
+        assert_eq!(state.selection(), 4..7);
+        assert_eq!(state.revision(), revision);
     }
 
     #[test]
