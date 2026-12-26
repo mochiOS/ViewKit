@@ -444,7 +444,7 @@ mod tests {
         );
         let theme = Theme::LIGHT;
         let mut text = TextMeasurer::new();
-        let mut cx = EventContext::new(&theme, &theme.typography, &mut text);
+        let cx = EventContext::new(&theme, &theme.typography, &mut text);
         let b = Rect::new(0.0, 0.0, 300.0, 40.0);
         drop(cx);
         let mut nodes = Vec::new();

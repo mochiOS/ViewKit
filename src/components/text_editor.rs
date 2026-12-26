@@ -2821,7 +2821,8 @@ mod tests {
         assert_eq!(normalize_newlines("\r\r\n日本語\r".into()), "\n\n日本語\n");
         let lf = String::from("one\ntwo");
         let original = lf.as_ptr();
-        assert_eq!(normalize_newlines(lf).as_ptr(), original);
+        let normalized = normalize_newlines(lf);
+        assert_eq!(normalized.as_ptr(), original);
     }
 
     #[test]
