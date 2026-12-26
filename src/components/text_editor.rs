@@ -29,6 +29,7 @@ const MAX_HISTORY: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EditKind {
+    Composition,
     Insert,
     Delete,
     Discrete,
@@ -431,9 +432,18 @@ impl TextEditorInteractionState {
         operation: impl FnOnce(&mut TextEditorInteractionInner) -> bool,
     ) -> bool {
         let mut inner = self.inner.borrow_mut();
+        let composing = inner.input_method.marked_range().is_some()
+            && inner.last_edit_kind == Some(EditKind::Composition);
         let before = Self::snapshot(&inner);
         if !operation(&mut inner) {
             return false;
+        }
+        // A composition owns a single history entry from the first marked
+        // character through commit, even when candidate selection takes time.
+        let marked = inner.input_method.marked_range().is_some();
+        if composing && !marked {
+            inner.last_edit_kind = None;
+            inner.last_edit_at = None;
         }
         let text_changed = inner.value != before.value;
         if !text_changed
@@ -446,11 +456,12 @@ impl TextEditorInteractionState {
             inner.revision = inner.revision.wrapping_add(1);
             update_statistics(&mut inner);
             let now = Instant::now();
-            let grouped = kind != EditKind::Discrete
-                && inner.last_edit_kind == Some(kind)
-                && inner.last_edit_at.is_some_and(|previous| {
-                    now.saturating_duration_since(previous) <= HISTORY_GROUP_INTERVAL
-                });
+            let grouped = composing
+                || (!marked && kind != EditKind::Discrete
+                    && inner.last_edit_kind == Some(kind)
+                    && inner.last_edit_at.is_some_and(|previous| {
+                        now.saturating_duration_since(previous) <= HISTORY_GROUP_INTERVAL
+                    }));
             if !grouped && inner.undo.last() != Some(&before) {
                 inner.undo.push(before);
                 if inner.undo.len() > MAX_HISTORY {
@@ -458,8 +469,19 @@ impl TextEditorInteractionState {
                 }
             }
             inner.redo.clear();
-            inner.last_edit_kind = Some(kind);
-            inner.last_edit_at = Some(now);
+            if marked {
+                inner.last_edit_kind = Some(EditKind::Composition);
+                inner.last_edit_at = None;
+            } else if !composing {
+                inner.last_edit_kind = Some(kind);
+                inner.last_edit_at = Some(now);
+            } else if inner.undo.last().is_some_and(|entry| {
+                entry.value == inner.value && entry.cursor == inner.cursor
+                    && entry.selection_anchor == inner.selection_anchor
+            }) {
+                // Cancelling an insertion returned to the pre-composition state.
+                inner.undo.pop();
+            }
         }
         inner.reveal_caret = true;
         true
@@ -3014,6 +3036,40 @@ mod tests {
             assert!(state.undo());
             assert_eq!(state.value(), "本");
         }
+    }
+
+    #[test]
+    fn cancelled_composition_leaves_no_empty_undo_step() {
+        let state = TextEditorInteractionState::new();
+        state.set_value("元");
+        state.inner.borrow_mut().input_method.enabled_override = Some(true);
+        assert!(state.input_method_text("n"));
+        assert!(state.input_method_action(InputMethodAction::Cancel));
+        assert_eq!(state.value(), "元");
+        assert!(!state.can_undo());
+    }
+
+    #[test]
+    fn slow_composition_does_not_leave_preedit_in_undo_history() {
+        let state = TextEditorInteractionState::new();
+        state.set_value("");
+        state.inner.borrow_mut().input_method.enabled_override = Some(false);
+        assert!(state.input_method_text("x"));
+        state.inner.borrow_mut().input_method.enabled_override = Some(true);
+        assert!(state.input_method_text("a"));
+        state.inner.borrow_mut().last_edit_at = None; // pause before next key
+        assert!(state.input_method_text("n"));
+        state.inner.borrow_mut().last_edit_at = None; // pause before focus change
+        assert!(state.input_method_action(InputMethodAction::CommitForNavigation));
+        assert_eq!(state.value(), "xあん");
+        state.inner.borrow_mut().input_method.enabled_override = Some(false);
+        assert!(state.input_method_text("y"));
+        assert!(state.undo());
+        assert_eq!(state.value(), "xあん");
+        assert!(state.undo());
+        assert_eq!(state.value(), "x");
+        assert!(state.redo());
+        assert_eq!(state.value(), "xあん");
     }
 
     #[test]
