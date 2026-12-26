@@ -1,3 +1,4 @@
+use crate::platform::software_text::{blend_premultiplied, draw_text_command, multiply_channel};
 use super::buffer::flatten_premultiplied_pixel;
 use super::*;
 
@@ -690,18 +691,6 @@ fn source_pixel(source: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
         .unwrap_or([0; 4])
 }
 
-fn blend_premultiplied(target: &mut [u8], source: [u8; 4], factor: u32) {
-    let Some(pixel) = target.get(..4).and_then(|p| <[u8; 4]>::try_from(p).ok()) else {
-        return;
-    };
-    let blended = mochios_viewkit_gpu_protocol::raster_quality::source_over(
-        pixel,
-        source,
-        factor.min(255) as u8,
-    );
-    target[..4].copy_from_slice(&blended);
-}
-
 fn draw_svg_command(
     target: &mut Pixmap,
     command: &SvgCommand,
@@ -796,127 +785,6 @@ fn tint_svg_pixmap(pixmap: &mut Pixmap, tint: Color) {
         pixel[2] = multiply_channel(tint.blue, alpha);
         pixel[3] = alpha;
     }
-}
-
-fn multiply_channel(first: u8, second: u8) -> u8 {
-    let value = u16::from(first) * u16::from(second);
-
-    ((value + 127) / 255) as u8
-}
-
-fn draw_text_command(
-    pixmap: &mut Pixmap,
-    font_system: &mut FontSystem,
-    swash_cache: &mut SwashCache,
-    layout_cache: &mut HashMap<TextLayoutKey, Buffer>,
-    command: &TextCommand,
-    scale: f32,
-    clip: Option<&Mask>,
-) {
-    if command.text.is_empty()
-        || command.bounds.size.width <= 0.0
-        || command.bounds.size.height <= 0.0
-    {
-        return;
-    }
-
-    let scale = if scale.is_finite() && scale > 0.0 {
-        scale
-    } else {
-        1.0
-    };
-
-    let width = (command.bounds.size.width * scale).max(0.0);
-    let height = (command.bounds.size.height * scale).max(0.0);
-    let origin_x = crate::renderer::PixelGrid::new(scale as f64).physical(command.bounds.origin.x);
-    let origin_y = command.bounds.origin.y * scale;
-    let text_color = CosmicColor::rgba(
-        command.color.red,
-        command.color.green,
-        command.color.blue,
-        command.color.alpha,
-    );
-    let Some(text_clip) = SkiaRect::from_xywh(origin_x, origin_y, width, height) else {
-        return;
-    };
-
-    let physical_glyphs = crate::typography::layout::physical_glyphs(layout_cache, font_system, command, scale);
-    for physical_glyph in physical_glyphs {
-        swash_cache.with_pixels(
-            font_system,
-            physical_glyph.cache_key,
-            text_color,
-            |x, y, color| {
-                let draw_x = physical_glyph.x + x;
-                let draw_y = physical_glyph.y + y;
-                blend_text_pixel(pixmap, clip, text_clip, draw_x, draw_y, color);
-            },
-        );
-    }
-}
-
-fn blend_text_pixel(
-    pixmap: &mut Pixmap,
-    clip: Option<&Mask>,
-    text_clip: SkiaRect,
-    x: i32,
-    y: i32,
-    color: CosmicColor,
-) {
-    let Ok(x) = usize::try_from(x) else {
-        return;
-    };
-    let Ok(y) = usize::try_from(y) else {
-        return;
-    };
-    let width = pixmap.width() as usize;
-    let height = pixmap.height() as usize;
-    if x >= width || y >= height {
-        return;
-    }
-
-    let pixel_left = x as f32;
-    let pixel_top = y as f32;
-    let overlap_width =
-        (pixel_left + 1.0).min(text_clip.right()) - pixel_left.max(text_clip.left());
-    let overlap_height = (pixel_top + 1.0).min(text_clip.bottom()) - pixel_top.max(text_clip.top());
-    if overlap_width <= 0.0 || overlap_height <= 0.0 {
-        return;
-    }
-
-    let Some(pixel_index) = y.checked_mul(width).and_then(|index| index.checked_add(x)) else {
-        return;
-    };
-    let clip_alpha = clip
-        .and_then(|mask| mask.data().get(pixel_index))
-        .copied()
-        .unwrap_or(255);
-    let coverage = (overlap_width * overlap_height).clamp(0.0, 1.0);
-    let factor = (f32::from(clip_alpha) * coverage).round() as u32;
-    if factor == 0 {
-        return;
-    }
-
-    let (red, green, blue, alpha) = color.as_rgba_tuple();
-    if alpha == 0 {
-        return;
-    }
-    let source = [
-        multiply_channel(red, alpha),
-        multiply_channel(green, alpha),
-        multiply_channel(blue, alpha),
-        alpha,
-    ];
-    let Some((byte_index, byte_end)) = pixel_index
-        .checked_mul(4)
-        .and_then(|index| index.checked_add(4).map(|end| (index, end)))
-    else {
-        return;
-    };
-    let Some(pixel) = pixmap.data_mut().get_mut(byte_index..byte_end) else {
-        return;
-    };
-    blend_premultiplied(pixel, source, factor);
 }
 
 fn to_skia_rect(rect: Rect) -> Option<SkiaRect> {

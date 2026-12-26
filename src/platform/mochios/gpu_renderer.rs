@@ -1402,7 +1402,7 @@ impl GpuSceneRenderer {
                 }
                 for index in 0..pixel_count {
                     let source = index * 4;
-                    let alpha = image.data[source + 3];
+                    let alpha = combine_alpha(image.data[source + 3], base_alpha);
                     let target_x = index % width as usize;
                     let target_y = index / width as usize;
                     let target = ((rect.y as usize + target_y) * ATLAS_WIDTH as usize

@@ -1,4 +1,5 @@
 //! softbufferとtiny-skiaを使用したLinux向けソフトウェアレンダラー
+use crate::platform::software_text::{draw_text_command, multiply_channel};
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -13,7 +14,7 @@ use winit::event_loop::OwnedDisplayHandle;
 use winit::window::Window;
 
 use crate::draw_command::{
-    DisplayList, DrawCommand, ImageCommand, ImageSampling, SvgCommand, TextCommand,
+    DisplayList, DrawCommand, ImageCommand, ImageSampling, SvgCommand,
 };
 use crate::font::create_font_system;
 use crate::geometry::Rect;
@@ -21,7 +22,7 @@ use crate::renderer::{Renderer, Viewport};
 use crate::theme::Color;
 use crate::typography::layout::TextLayoutKey;
 use cosmic_text::{
-    Buffer, Color as CosmicColor, FontSystem, SwashCache,
+    Buffer, FontSystem, SwashCache,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -1049,99 +1050,6 @@ fn valid_scale_factor(scale_factor: f64) -> f32 {
     }
 }
 
-fn draw_text_command(
-    pixmap: &mut Pixmap,
-    font_system: &mut FontSystem,
-    swash_cache: &mut SwashCache,
-    layout_cache: &mut HashMap<TextLayoutKey, Buffer>,
-    command: &TextCommand,
-    scale: f32,
-    clip: Option<&Mask>,
-) {
-    if command.text.is_empty()
-        || command.bounds.size.width <= 0.0
-        || command.bounds.size.height <= 0.0
-    {
-        return;
-    }
-
-    let scale = if scale.is_finite() && scale > 0.0 {
-        scale
-    } else {
-        1.0
-    };
-
-    let width = (command.bounds.size.width * scale).max(0.0);
-
-    let height = (command.bounds.size.height * scale).max(0.0);
-
-    let origin_x = (command.bounds.origin.x * scale).round();
-
-    let origin_y = command.bounds.origin.y * scale;
-    let text_color = CosmicColor::rgba(
-        command.color.red,
-        command.color.green,
-        command.color.blue,
-        command.color.alpha,
-    );
-
-    let Some(text_clip) = SkiaRect::from_xywh(origin_x, origin_y, width, height) else {
-        return;
-    };
-
-    let physical_glyphs = crate::typography::layout::physical_glyphs(layout_cache, font_system, command, scale);
-    for physical_glyph in physical_glyphs {
-        swash_cache.with_pixels(
-            font_system,
-            physical_glyph.cache_key,
-            text_color,
-            |x, y, color| {
-                let draw_x = physical_glyph.x + x;
-
-                let draw_y = physical_glyph.y + y;
-
-                let Some(pixel_rect) = SkiaRect::from_xywh(draw_x as f32, draw_y as f32, 1.0, 1.0)
-                else {
-                    return;
-                };
-
-                let Some(rect) = intersect_rect(pixel_rect, text_clip) else {
-                    return;
-                };
-
-                let (red, green, blue, alpha) = color.as_rgba_tuple();
-
-                if alpha == 0 {
-                    return;
-                }
-
-                let mut paint = Paint::default();
-
-                paint.set_color_rgba8(red, green, blue, alpha);
-                paint.anti_alias = false;
-
-                pixmap.fill_rect(rect, &paint, Transform::identity(), clip);
-            },
-        );
-    }
-}
-
-fn intersect_rect(first: SkiaRect, second: SkiaRect) -> Option<SkiaRect> {
-    let left = first.left().max(second.left());
-    let top = first.top().max(second.top());
-    let right = first.right().min(second.right());
-    let bottom = first.bottom().min(second.bottom());
-
-    let width = right - left;
-    let height = bottom - top;
-
-    if width <= 0.0 || height <= 0.0 {
-        return None;
-    }
-
-    SkiaRect::from_xywh(left, top, width, height)
-}
-
 fn tint_svg_pixmap(pixmap: &mut Pixmap, tint: Color) {
     for pixel in pixmap.data_mut().chunks_exact_mut(4) {
         let alpha = multiply_channel(pixel[3], tint.alpha);
@@ -1154,10 +1062,4 @@ fn tint_svg_pixmap(pixmap: &mut Pixmap, tint: Color) {
 
         pixel[3] = alpha;
     }
-}
-
-fn multiply_channel(first: u8, second: u8) -> u8 {
-    let value = u16::from(first) * u16::from(second);
-
-    ((value + 127) / 255) as u8
 }

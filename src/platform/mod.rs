@@ -3,6 +3,8 @@ mod clip_mask;
 pub mod clipboard;
 mod event;
 mod font;
+#[cfg(any(test, target_os = "windows", target_os = "mochios"))]
+mod software_text;
 #[cfg(any(test, target_os = "mochios"))]
 mod touch;
 pub mod input_method;
