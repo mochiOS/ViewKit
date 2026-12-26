@@ -37,7 +37,7 @@ generate:
 
 .PHONY: viewkit
 viewkit: generate
-	cargo build \
+	cargo rustc --lib --crate-type cdylib \
 		--release \
 		--manifest-path $(VIEWKIT_ROOT)/Cargo.toml
 

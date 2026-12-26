@@ -82,7 +82,7 @@ mochi-user-syscall = { version = "0.1.0", git = "https://github.com/mochiOS/sysc
 
 [lib]
 name = "viewkit"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mochios"))'] }

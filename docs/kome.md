@@ -68,33 +68,16 @@ NodeIdとActionIdの生成
 
 ## ビルド設定
 
-ViewKitをRustライブラリと共有ライブラリの両方として出力します。
-
-`Cargo.toml`へ次を追加します。
-
-```toml
-[lib]
-crate-type = [
-    "rlib",
-    "cdylib",
-]
-```
-
-Linuxでは通常、次の共有ライブラリが生成されます。
-
-```
-target/debug/libviewkit.so
-```
-
-リリースビルドでは次です。
+通常のアプリ開発では Rust 用の rlib だけを生成します。
+Linux の C アプリ向けに共有ライブラリを作るときは、ViewKit のルートで次を実行します。
 
 ```bash
-cargo build --release
+cargo rustc --lib --crate-type cdylib --release
 ```
 
-```
-target/release/libviewkit.so
-```
+出力先は `target/release/libviewkit.so` です。デバッグ用は
+`--release` を外すと `target/debug/libviewkit.so` に生成されます。
+配布スクリプトと Clang のサンプルはこの形式を自動で指定します。
 
 ## ABIの基本方針
 

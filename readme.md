@@ -59,6 +59,8 @@ cargo build --release
 cargo run --example button
 ```
 
+For the Linux C shared library, run `cargo rustc --lib --crate-type cdylib --release`. Normal Rust builds only produce the rlib.
+
 Generating the C header additionally requires `cbindgen`:
 
 ```sh

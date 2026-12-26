@@ -31,7 +31,7 @@ validate_fragment('SDK version', $sdk_version);
 $arch //= architecture_name($target);
 validate_fragment('architecture', $arch);
 
-my @build = ('cargo', 'build', '--release', '--locked');
+my @build = ('cargo', 'rustc', '--lib', '--crate-type', 'cdylib', '--release', '--locked');
 push @build, '--target', $target if defined $target;
 run(@build);
 
