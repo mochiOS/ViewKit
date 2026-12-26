@@ -2052,6 +2052,13 @@ impl View for TextField {
                 EventResult::Consumed
             }
 
+            // Native backends deliver the actual caret or selection movement
+            // separately. Reserve the physical key before an ancestor scrolls.
+            ViewEvent::KeyPressed {
+                key: Key::Home | Key::End | Key::ArrowLeft | Key::ArrowRight,
+                ..
+            } if self.interaction.is_focused() => EventResult::Consumed,
+
             ViewEvent::Home => {
                 if !self.interaction.is_focused() {
                     return EventResult::Ignored;

@@ -333,6 +333,7 @@ pub struct EventContext<'a> {
     cursor_icon: Option<CursorIcon>,
     context_menu_request: Option<ContextMenuRequest>,
     keyboard_focus_request: Option<KeyboardFocusRequest>,
+    pub(crate) keyboard_target: Option<Point>,
     pub(crate) tab_target: Option<(usize, Rect)>,
     keyboard_focus_identity: Option<AccessibilityIdentity>,
     focus_after_layout: Option<crate::accessibility::AccessibilityIdentity>,
@@ -441,6 +442,7 @@ impl<'a> EventContext<'a> {
             cursor_icon: None,
             context_menu_request: None,
             keyboard_focus_request: None,
+            keyboard_target: None,
             tab_target: None,
             keyboard_focus_identity: None,
             focus_after_layout: None,
@@ -1141,7 +1143,14 @@ impl EventDispatcher {
             return result;
         };
 
+        // Key events reach sibling views too. Scope keyboard scrolling to the
+        // current focus for this dispatch, including callers that reuse a context.
+        let previous_target = context.keyboard_target;
+        if matches!(view_event, ViewEvent::KeyPressed { .. }) {
+            context.keyboard_target = self.command_target();
+        }
         result = result.merge(root.handle_event(bounds, &view_event, context));
+        context.keyboard_target = previous_target;
 
         if let Some(identity) = context.focus_after_layout.take() {
             self.focus_after_layout = Some(identity);

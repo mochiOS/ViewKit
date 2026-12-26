@@ -652,6 +652,9 @@ impl Scroll {
         event: &ViewEvent,
         context: &mut EventContext<'_>,
     ) -> EventResult {
+        if context.keyboard_target.is_some_and(|point| !bounds.contains(point)) {
+            return EventResult::Ignored;
+        }
         let line = context.theme.layout.compact_control_height;
         let page_y = viewport_size.height.max(line);
         let previous = self.state.offset();
@@ -1499,6 +1502,48 @@ mod tests {
                 .content_viewport(bounds, theme.scrollbar),
             bounds
         );
+    }
+
+    #[test]
+    fn search_navigation_does_not_move_either_pane() {
+        use crate::components::{HStack, TextField, VStack};
+        use crate::event::EventDispatcher;
+        use crate::platform::PlatformEvent;
+        use crate::state::State;
+
+        let left = ScrollState::new();
+        let right = ScrollState::new();
+        let search = State::new(String::from("abc"));
+        let view = HStack::new()
+            .child(Scroll::new(left.clone()).content(VStack::new()
+                .child(TextField::new(search.binding())).child(FixedContent)))
+            .child(Scroll::new(right.clone()).content(VStack::new()
+                .child(Button::new("Details")).child(FixedContent)));
+        let bounds = Rect::new(0., 0., 560., 140.);
+        let theme = Theme::DEFAULT;
+        let mut text = TextMeasurer::new();
+        let mut list = crate::draw_command::DisplayList::new();
+        let mut nodes = Vec::new();
+        view.paint(bounds, &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+            .with_viewport_bounds(bounds)
+            .with_accessibility_nodes(&mut nodes));
+        let mut events = EventDispatcher::new();
+        let mut cx = EventContext::new(&theme, &theme.typography, &mut text);
+        events.dispatch(&view, bounds, &PlatformEvent::Focused(true), &mut cx);
+        events.set_accessibility_nodes(&nodes);
+        let mut send = |event| events.dispatch(&view, bounds, &event, &mut cx);
+        let press = |key| PlatformEvent::KeyPressed { key, modifiers: Default::default() };
+        send(press(Key::Tab));
+        send(PlatformEvent::Home);
+        send(press(Key::End));
+        send(PlatformEvent::End);
+        send(PlatformEvent::TextInput { text: "d".into() });
+        assert_eq!(search.get(), "abcd");
+        assert_eq!((left.offset_y(), right.offset_y()), (0., 0.));
+        send(press(Key::Tab));
+        send(press(Key::PageDown));
+        assert_eq!(left.offset_y(), 0.);
+        assert!(right.offset_y() > 0.);
     }
 
     #[test]
