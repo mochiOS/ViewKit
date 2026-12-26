@@ -616,7 +616,9 @@ impl<'a> EventContext<'a> {
         self.keyboard_capture_request.take()
     }
 
-    pub(crate) fn intercept_pointer_press(&mut self) {
+    /// `PointerFocusRequested` の処理中に、現在の入力先を維持して
+    /// この押下を消費します。ボタンを離したイベントは通常通り届きます。
+    pub fn intercept_pointer_press(&mut self) {
         self.pointer_press_intercepted = true;
     }
 
