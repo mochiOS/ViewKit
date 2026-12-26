@@ -1661,6 +1661,9 @@ impl View for TextEditor {
                 EventResult::Consumed
             }
             ViewEvent::PointerFocusRequested { position } => {
+                if context.candidate_press && !self.interaction.is_focused() {
+                    return EventResult::Ignored;
+                }
                 let candidate = self
                     .interaction
                     .inner
@@ -1680,6 +1683,9 @@ impl View for TextEditor {
                     context.intercept_pointer_press();
                     context.request_redraw();
                     return EventResult::Consumed;
+                }
+                if context.candidate_press {
+                    return EventResult::Ignored;
                 }
                 let focused = bounds.contains(*position) && self.enabled;
                 let mut inner = self.interaction.inner.borrow_mut();

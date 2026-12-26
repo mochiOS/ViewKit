@@ -375,3 +375,51 @@ fn ime_confirmation_does_not_submit_with_the_same_held_enter() {
         assert_eq!(interaction.value(), "かな");
     }
 }
+
+#[test]
+fn candidate_click_does_not_focus_the_field_painted_underneath() {
+    use crate::components::VStack;
+    use crate::event::EventDispatcher;
+    use crate::platform::{ButtonState, PlatformEvent};
+
+    let theme = Theme::DEFAULT;
+    let first = TextFieldInteractionState::new();
+    let second = TextFieldInteractionState::new();
+    first.set_focused(true);
+    first.inner.borrow_mut().input_method.enabled_override = Some(true);
+    first.input_method_text("ka");
+    first.input_method_action(InputMethodAction::Next(1));
+    let root = VStack::new()
+        .child(TextField::with_interaction(first.clone()))
+        .child(TextField::with_interaction(second.clone()).placeholder("Behind"));
+    let bounds = Rect::new(0., 0., 360., 220.);
+    let mut text = TextMeasurer::new();
+    let mut list = DisplayList::new();
+    let mut nodes = Vec::new();
+    let mut paint = PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+        .with_viewport_bounds(bounds)
+        .with_accessibility_nodes(&mut nodes);
+    root.paint(bounds, &mut paint);
+    let panel = paint.finish_candidates().expect("conversion candidates");
+    let mut events = EventDispatcher::new();
+    events.candidate_panel = Some(panel);
+    events.set_accessibility_nodes(&nodes);
+    let labels = list.commands().iter().filter_map(|cmd| match cmd {
+        DrawCommand::DrawText { command } => Some(command.text.as_str()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert!(labels.contains(&"Behind"));
+    assert!(labels.last().unwrap().starts_with("1  "), "{labels:?}");
+    let behind = nodes.last().unwrap().bounds;
+    let point = Point::new(panel.origin.x.max(behind.origin.x) + 12., behind.origin.y.max(panel.origin.y + theme.spacing.extra_small) + 2.);
+    assert!(panel.contains(point), "{panel:?} {behind:?}");
+    assert!(nodes.last().unwrap().bounds.contains(point));
+    let mut cx = EventContext::new(&theme, &theme.typography, &mut text);
+    events.dispatch(&root, bounds, &PlatformEvent::PointerMoved { x: point.x, y: point.y }, &mut cx);
+    events.dispatch(&root, bounds, &PlatformEvent::PointerButton {
+        button: PointerButton::Primary, state: ButtonState::Pressed,
+    }, &mut cx);
+    assert!(first.is_focused());
+    assert!(!second.is_focused());
+    assert!(first.inner.borrow().input_method.marked_range().is_none());
+}

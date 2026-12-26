@@ -466,6 +466,7 @@ pub(crate) fn paint_candidates(
     if candidates.is_empty() {
         return None;
     }
+    let start = context.display_list.commands().len();
     let page_start = selected.unwrap_or(0) / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE;
     let page_end = (page_start + CANDIDATES_PER_PAGE).min(candidates.len());
     let shown = page_end - page_start;
@@ -564,6 +565,7 @@ pub(crate) fn paint_candidates(
             context,
         );
     }
+    context.candidate_overlay(start, panel);
     Some(CandidatePanelLayout {
         panel,
         rows,

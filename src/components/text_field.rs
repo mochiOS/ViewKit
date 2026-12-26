@@ -1663,6 +1663,9 @@ impl View for TextField {
             }
 
             ViewEvent::PointerFocusRequested { position } => {
+                if context.candidate_press && !self.interaction.is_focused() {
+                    return EventResult::Ignored;
+                }
                 let candidate = self
                     .interaction
                     .inner
@@ -1683,6 +1686,9 @@ impl View for TextField {
                     context.intercept_pointer_press();
                     context.request_redraw();
                     return EventResult::Consumed;
+                }
+                if context.candidate_press {
+                    return EventResult::Ignored;
                 }
                 let should_focus = bounds.contains_rounded(radius, *position);
                 let mut inner = self.interaction.inner.borrow_mut();

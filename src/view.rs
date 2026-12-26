@@ -71,6 +71,7 @@ pub struct PaintContext<'a> {
     redraw_schedule: Option<&'a mut RedrawSchedule>,
     accessibility_nodes: Option<&'a mut Vec<AccessibilityNode>>,
     command_statuses: Option<&'a mut Vec<CommandStatus>>,
+    candidate_overlay: Option<(std::ops::Range<usize>, Rect)>,
     viewport_bounds: Option<Rect>,
     scale_factor: f64,
     inherited_corner_radii: Vec<f32>,
@@ -90,6 +91,18 @@ impl<'a> PaintContext<'a> {
         self.environment = environment;
         self
     }
+    // Keep the commands in place until all parent presentation transforms
+    // have run. Only the focused input owns a candidate panel.
+    pub(crate) fn candidate_overlay(&mut self, start: usize, panel: Rect) {
+        self.candidate_overlay = Some((start..self.display_list.commands().len(), panel));
+    }
+
+    pub(crate) fn finish_candidates(&mut self) -> Option<Rect> {
+        let (range, panel) = self.candidate_overlay.take()?;
+        self.display_list.bring_to_front(range);
+        Some(panel)
+    }
+
     pub(crate) fn pane_container(&self) -> Option<Rect> {
         self.pane_container
     }
@@ -115,6 +128,11 @@ impl<'a> PaintContext<'a> {
             .map_or(0, |nodes| nodes.len());
         paint(self);
         self.display_list.transform_since(start, transform);
+        if let Some((range, panel)) = &mut self.candidate_overlay
+            && range.start >= start
+        {
+            *panel = transform.rect(*panel);
+        }
         if !interactive {
             if let Some(nodes_list) = self.accessibility_nodes.as_deref_mut() {
                 nodes_list.truncate(nodes);
@@ -138,6 +156,7 @@ impl<'a> PaintContext<'a> {
             redraw_schedule: None,
             accessibility_nodes: None,
             command_statuses: None,
+            candidate_overlay: None,
             viewport_bounds: None,
             scale_factor: 1.0,
             inherited_corner_radii: Vec::new(),

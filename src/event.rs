@@ -339,6 +339,7 @@ pub struct EventContext<'a> {
     focus_visible: bool,
     modifiers: KeyModifiers,
     repeated_activation: bool,
+    pub(crate) candidate_press: bool,
     pointer_press_intercepted: bool,
     touch_scroll_axes: TouchScrollAxes,
     deferred_touch_tap: bool,
@@ -445,6 +446,7 @@ impl<'a> EventContext<'a> {
             focus_visible: true,
             modifiers: KeyModifiers::default(),
             repeated_activation: false,
+            candidate_press: false,
             pointer_press_intercepted: false,
             touch_scroll_axes: TouchScrollAxes::default(),
             deferred_touch_tap: false,
@@ -668,6 +670,7 @@ struct PendingTouch {
 
 #[derive(Clone, Debug, Default)]
 pub struct EventDispatcher {
+    pub(crate) candidate_panel: Option<Rect>,
     touch_pointer: Option<u64>,
     touch_emulating: bool,
     pending_touch: Option<PendingTouch>,
@@ -1045,13 +1048,17 @@ impl EventDispatcher {
                 &ViewEvent::FocusVisibilityChanged { visible: false },
                 context,
             ));
+            // Focus requests are broadcast. Do not let another input behind
+            // the candidate panel acquire a second caret during that broadcast.
+            context.candidate_press = self.candidate_panel.is_some_and(|p| p.contains(position));
             let focus_result = root.handle_event(
                 bounds,
                 &ViewEvent::PointerFocusRequested { position },
                 context,
             );
             result = result.merge(focus_result);
-            if context.take_pointer_press_interception() {
+            let candidate_press = std::mem::take(&mut context.candidate_press);
+            if context.take_pointer_press_interception() || candidate_press {
                 return result;
             }
             self.focused = self.focus_order.iter().copied()

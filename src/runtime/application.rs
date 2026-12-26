@@ -1189,9 +1189,10 @@ where
                 .as_ref()
                 .expect("root view must exist after ensure_root");
             root.paint(viewport_bounds, &mut context);
-            if let Some(menu) = &state.fallback_context_menu {
-                paint_fallback_context_menu(menu, viewport_bounds, &mut context);
-            }
+        }
+        state.event_dispatcher.candidate_panel = context.finish_candidates();
+        if state.alert.is_none() && let Some(menu) = &state.fallback_context_menu {
+            paint_fallback_context_menu(menu, viewport_bounds, &mut context);
         }
         drop(context);
         state

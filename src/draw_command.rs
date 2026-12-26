@@ -361,6 +361,10 @@ impl DisplayList {
         &self.commands
     }
 
+    pub(crate) fn bring_to_front(&mut self, range: std::ops::Range<usize>) {
+        self.commands[range.start..].rotate_left(range.len());
+    }
+
     pub(crate) fn transform_since(&mut self, start: usize, transform: PaintTransform) {
         assert!(transform.scale.is_finite() && transform.scale > 0.0);
         for command in &mut self.commands[start..] {
