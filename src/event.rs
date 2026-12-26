@@ -668,9 +668,34 @@ struct PendingTouch {
     moved: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CandidatePanel {
+    pub bounds: Rect,
+    pub first_row: Rect,
+    pub count: usize,
+}
+
+impl CandidatePanel {
+    fn row(self, point: Point) -> Option<Rect> {
+        (0..self.count).map(|i| {
+            let mut row = self.first_row;
+            row.origin.y += i as f32 * row.size.height;
+            row
+        }).find(|row| row.contains(point))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CandidateTouch {
+    id: u64,
+    origin: Point,
+    row: Option<Rect>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct EventDispatcher {
-    pub(crate) candidate_panel: Option<Rect>,
+    pub(crate) candidate_panel: Option<CandidatePanel>,
+    candidate_touch: Option<CandidateTouch>,
     touch_pointer: Option<u64>,
     touch_emulating: bool,
     pending_touch: Option<PendingTouch>,
@@ -844,6 +869,22 @@ impl EventDispatcher {
         result
     }
 
+    fn select_candidate(
+        &mut self,
+        root: &dyn View,
+        bounds: Rect,
+        position: Point,
+        context: &mut EventContext<'_>,
+    ) -> EventResult {
+        // Focus requests are broadcast. Other inputs must keep their focus
+        // state even when the panel covers their bounds.
+        context.candidate_press = true;
+        root.handle_event(bounds, &ViewEvent::PointerFocusRequested { position }, context);
+        context.candidate_press = false;
+        context.take_pointer_press_interception();
+        EventResult::Consumed
+    }
+
     fn dispatch_touch(
         &mut self,
         root: &dyn View,
@@ -854,6 +895,39 @@ impl EventDispatcher {
         context: &mut EventContext<'_>,
     ) -> EventResult {
         use crate::platform::TouchPhase;
+        // Claim the contact before a modal view or scroll container sees it.
+        // A cancelled tap must not become a press on whatever is underneath.
+        if phase == TouchPhase::Started && self.touch_pointer.is_none()
+            && self.candidate_touch.is_none()
+            && let Some(panel) = self.candidate_panel.filter(|p| p.bounds.contains(position))
+        {
+            self.candidate_touch = Some(CandidateTouch {
+                id,
+                origin: position,
+                row: panel.row(position),
+            });
+        }
+        if let Some(touch) = &mut self.candidate_touch {
+            if touch.id != id {
+                return EventResult::Consumed;
+            }
+            if touch_drag_axis(touch.origin, position).is_some()
+                || self.candidate_panel.and_then(|p| p.row(position)) != touch.row
+            {
+                touch.row = None;
+            }
+            if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                let select = phase == TouchPhase::Ended && touch.row.is_some();
+                self.candidate_touch = None;
+                if select {
+                    self.select_candidate(root, bounds, position, context);
+                    root.handle_event(bounds, &ViewEvent::PointerReleased {
+                        position, button: PointerButton::Primary,
+                    }, context);
+                }
+            }
+            return EventResult::Consumed;
+        }
         if phase == TouchPhase::Started && self.touch_pointer.is_none() {
             self.touch_pointer = Some(id);
         }
@@ -953,6 +1027,7 @@ impl EventDispatcher {
             PlatformEvent::KeyReleased { key: Key::Enter, .. } => self.enter_held = false,
             PlatformEvent::KeyReleased { key: Key::Space, .. } => self.space_held = false,
             PlatformEvent::Focused(false) => {
+                self.candidate_touch = None;
                 self.enter_held = false;
                 self.space_held = false;
             }
@@ -1048,17 +1123,16 @@ impl EventDispatcher {
                 &ViewEvent::FocusVisibilityChanged { visible: false },
                 context,
             ));
-            // Focus requests are broadcast. Do not let another input behind
-            // the candidate panel acquire a second caret during that broadcast.
-            context.candidate_press = self.candidate_panel.is_some_and(|p| p.contains(position));
+            if self.candidate_panel.is_some_and(|p| p.bounds.contains(position)) {
+                return self.select_candidate(root, bounds, position, context);
+            }
             let focus_result = root.handle_event(
                 bounds,
                 &ViewEvent::PointerFocusRequested { position },
                 context,
             );
             result = result.merge(focus_result);
-            let candidate_press = std::mem::take(&mut context.candidate_press);
-            if context.take_pointer_press_interception() || candidate_press {
+            if context.take_pointer_press_interception() {
                 return result;
             }
             self.focused = self.focus_order.iter().copied()

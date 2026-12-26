@@ -565,7 +565,13 @@ pub(crate) fn paint_candidates(
             context,
         );
     }
-    context.candidate_overlay(start, panel);
+    if let Some((first_row, _)) = rows.first() {
+        context.candidate_overlay(start, crate::event::CandidatePanel {
+            bounds: panel,
+            first_row: *first_row,
+            count: rows.len(),
+        });
+    }
     Some(CandidatePanelLayout {
         panel,
         rows,
@@ -1333,15 +1339,19 @@ impl InputMethodClient {
                 forward_event = true;
                 true
             }
-            ViewEvent::PointerPressed { position, .. }
+            ViewEvent::PointerFocusRequested { position }
+            | ViewEvent::PointerPressed { position, .. }
                 if self.panel.as_ref().is_some_and(|p| p.contains(*position)) =>
             {
+                // Dispatchers select during focus routing. Standalone clients
+                // may deliver just a press, or both phases of the same click.
                 self.candidate_pointer = true;
-                if let Some(index) = self.panel.as_ref().and_then(|p| p.candidate_at(*position)) {
+                if let Some(index) = self.panel.take().and_then(|p| p.candidate_at(*position)) {
                     self.state.choose(&mut self.value, &mut self.cursor, index);
                 }
                 true
             }
+            ViewEvent::PointerPressed { .. } if self.candidate_pointer => true,
             ViewEvent::PointerReleased { .. } if self.candidate_pointer => {
                 self.candidate_pointer = false;
                 true
@@ -1433,6 +1443,37 @@ mod external_client_tests {
         assert!(newline.committed.is_empty());
         assert!(newline.preedit.is_empty());
     }
+    #[test]
+    fn external_candidate_commits_once_during_focus_routing() {
+        use crate::platform::PointerButton;
+        let mut client = InputMethodClient::default();
+        client.state.enabled_override = Some(true);
+        client.process(&ViewEvent::TextInput { text: "ka".into() }, false);
+        client.state.candidates = vec!["蚊".into(), "科".into()];
+        let rect = Rect::new(0., 0., 100., 25.);
+        client.panel = Some(CandidatePanelLayout {
+            panel: rect,
+            rows: vec![(rect, 1)],
+            page_count: 1,
+        });
+        let position = Point::new(8., 8.);
+        let button = PointerButton::Primary;
+        let focus = ViewEvent::PointerFocusRequested { position };
+        let update = client.process(&focus, false).unwrap();
+        assert_eq!(update.committed, "科");
+        assert!(update.preedit.is_empty());
+        assert!(!update.forward_event);
+        for event in [
+            ViewEvent::PointerPressed { position, button },
+            ViewEvent::PointerReleased { position, button },
+        ] {
+            let update = client.process(&event, false).unwrap();
+            assert!(update.committed.is_empty());
+            assert!(!update.forward_event);
+        }
+        assert!(!client.candidate_pointer);
+    }
+
     #[test]
     fn leaving_an_editor_commits_before_forwarding_the_focus_event() {
         let mut client = InputMethodClient::default();

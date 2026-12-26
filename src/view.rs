@@ -2,6 +2,7 @@ use crate::accessibility::AccessibilityNode;
 use crate::command::CommandStatus;
 use crate::draw_command::{DisplayList, PaintTransform};
 use crate::event::{EventContext, EventResult, RedrawRequest, ViewEvent};
+use crate::event::CandidatePanel;
 use crate::geometry::{Rect, Size};
 use crate::theme::Theme;
 use crate::typography::{TextMeasurer, Typography};
@@ -71,7 +72,7 @@ pub struct PaintContext<'a> {
     redraw_schedule: Option<&'a mut RedrawSchedule>,
     accessibility_nodes: Option<&'a mut Vec<AccessibilityNode>>,
     command_statuses: Option<&'a mut Vec<CommandStatus>>,
-    candidate_overlay: Option<(std::ops::Range<usize>, Rect)>,
+    candidate_overlay: Option<(std::ops::Range<usize>, CandidatePanel)>,
     viewport_bounds: Option<Rect>,
     scale_factor: f64,
     inherited_corner_radii: Vec<f32>,
@@ -93,11 +94,11 @@ impl<'a> PaintContext<'a> {
     }
     // Keep the commands in place until all parent presentation transforms
     // have run. Only the focused input owns a candidate panel.
-    pub(crate) fn candidate_overlay(&mut self, start: usize, panel: Rect) {
+    pub(crate) fn candidate_overlay(&mut self, start: usize, panel: CandidatePanel) {
         self.candidate_overlay = Some((start..self.display_list.commands().len(), panel));
     }
 
-    pub(crate) fn finish_candidates(&mut self) -> Option<Rect> {
+    pub(crate) fn finish_candidates(&mut self) -> Option<CandidatePanel> {
         let (range, panel) = self.candidate_overlay.take()?;
         self.display_list.bring_to_front(range);
         Some(panel)
@@ -131,7 +132,8 @@ impl<'a> PaintContext<'a> {
         if let Some((range, panel)) = &mut self.candidate_overlay
             && range.start >= start
         {
-            *panel = transform.rect(*panel);
+            panel.bounds = transform.rect(panel.bounds);
+            panel.first_row = transform.rect(panel.first_row);
         }
         if !interactive {
             if let Some(nodes_list) = self.accessibility_nodes.as_deref_mut() {

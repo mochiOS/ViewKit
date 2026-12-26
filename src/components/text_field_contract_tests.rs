@@ -378,6 +378,15 @@ fn ime_confirmation_does_not_submit_with_the_same_held_enter() {
 
 #[test]
 fn candidate_click_does_not_focus_the_field_painted_underneath() {
+    check_candidate_selection(false);
+}
+
+#[test]
+fn candidate_tap_ignores_cancelled_contacts_and_drags() {
+    check_candidate_selection(true);
+}
+
+fn check_candidate_selection(touch: bool) {
     use crate::components::VStack;
     use crate::event::EventDispatcher;
     use crate::platform::{ButtonState, PlatformEvent};
@@ -403,6 +412,7 @@ fn candidate_click_does_not_focus_the_field_painted_underneath() {
     let panel = paint.finish_candidates().expect("conversion candidates");
     let mut events = EventDispatcher::new();
     events.candidate_panel = Some(panel);
+    let panel = panel.bounds;
     events.set_accessibility_nodes(&nodes);
     let labels = list.commands().iter().filter_map(|cmd| match cmd {
         DrawCommand::DrawText { command } => Some(command.text.as_str()),
@@ -415,10 +425,31 @@ fn candidate_click_does_not_focus_the_field_painted_underneath() {
     assert!(panel.contains(point), "{panel:?} {behind:?}");
     assert!(nodes.last().unwrap().bounds.contains(point));
     let mut cx = EventContext::new(&theme, &theme.typography, &mut text);
-    events.dispatch(&root, bounds, &PlatformEvent::PointerMoved { x: point.x, y: point.y }, &mut cx);
-    events.dispatch(&root, bounds, &PlatformEvent::PointerButton {
-        button: PointerButton::Primary, state: ButtonState::Pressed,
-    }, &mut cx);
+    if touch {
+        use crate::platform::TouchPhase::*;
+        let mut send = |phase, dy| {
+            let contact = PlatformEvent::Touch { id: 1, phase, x: point.x, y: point.y + dy };
+            assert!(events.dispatch(&root, bounds, &contact, &mut cx).is_consumed());
+        };
+        send(Started, 0.);
+        send(Cancelled, 0.);
+        send(Started, 0.);
+        send(Ended, panel.origin.y + theme.spacing.extra_small - point.y - 1.);
+        send(Started, 0.);
+        send(Moved, 30.);
+        send(Ended, 0.);
+        send(Started, 0.);
+        assert!(first.inner.borrow().input_method.marked_range().is_some());
+        send(Ended, 0.);
+    } else {
+        let movement = PlatformEvent::PointerMoved { x: point.x, y: point.y };
+        events.dispatch(&root, bounds, &movement, &mut cx);
+        let press = PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state: ButtonState::Pressed,
+        };
+        events.dispatch(&root, bounds, &press, &mut cx);
+    }
     assert!(first.is_focused());
     assert!(!second.is_focused());
     assert!(first.inner.borrow().input_method.marked_range().is_none());

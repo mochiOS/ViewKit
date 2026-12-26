@@ -162,7 +162,8 @@ impl<Content> Surface<Content> {
         } else {
             if outside
                 && (!event.requires_broadcast()
-                    || matches!(event, ViewEvent::PointerFocusRequested { .. }))
+                    || (matches!(event, ViewEvent::PointerFocusRequested { .. })
+                        && !context.candidate_press))
             {
                 return EventResult::Ignored;
             }
