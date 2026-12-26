@@ -57,6 +57,7 @@ impl ScrollBarVisibility {
 struct ScrollStateInner {
     // Bounds alone cannot distinguish offscreen controls in adjacent panes.
     child_nodes: (usize, usize),
+    painted_offset: Point,
     offset_x: f32,
     offset_y: f32,
 
@@ -776,7 +777,11 @@ impl View for Scroll {
         }
         let first = context.accessibility_count();
         content.paint(content_bounds, context);
-        self.state.inner.borrow_mut().child_nodes = (first, context.accessibility_count());
+        {
+            let mut state = self.state.inner.borrow_mut();
+            state.child_nodes = (first, context.accessibility_count());
+            state.painted_offset = offset;
+        }
         if viewport != bounds {
             context.display_list.push(DrawCommand::PopClip);
         }
@@ -864,15 +869,23 @@ impl View for Scroll {
         {
             let (first, end) = self.state.inner.borrow().child_nodes;
             if (first..end).contains(&index) {
-                let dx = reveal_delta(viewport.origin.x, viewport.size.width, target.origin.x, target.size.width);
-                let dy = reveal_delta(viewport.origin.y, viewport.size.height, target.origin.y, target.size.height);
-                self.state.scroll_by(dx, dy);
+                // Focus geometry comes from the last paint. Multiple keys can
+                // arrive before the next frame, so always work from that offset.
+                let painted = self.state.inner.borrow().painted_offset;
+                let margin = context.theme.spacing.large;
+                let dx = reveal_delta(
+                    viewport.origin.x, viewport.size.width, target.origin.x, target.size.width, margin,
+                );
+                let dy = reveal_delta(
+                    viewport.origin.y, viewport.size.height, target.origin.y, target.size.height, margin,
+                );
+                self.state.set_offset(painted.x + dx, painted.y + dy);
                 let next = self.state.clamp_offset(self.axis, viewport.size, content_size);
+                // Propagate the corrected target to any enclosing scroll view.
+                target.origin.x += painted.x - next.x;
+                target.origin.y += painted.y - next.y;
+                context.tab_target = Some((index, target));
                 if next != offset {
-                    // An enclosing scroll view must see the corrected position.
-                    target.origin.x += offset.x - next.x;
-                    target.origin.y += offset.y - next.y;
-                    context.tab_target = Some((index, target));
                     context.request_redraw();
                 }
             }
@@ -1117,9 +1130,10 @@ fn finite_or(value: f32, fallback: f32) -> f32 {
     }
 }
 
-fn reveal_delta(start: f32, size: f32, origin: f32, extent: f32) -> f32 {
-    let leading = origin - start;
-    let trailing = leading + extent - size;
+fn reveal_delta(start: f32, size: f32, origin: f32, extent: f32, margin: f32) -> f32 {
+    let inset = margin.min(((size - extent) / 2.0).max(0.0));
+    let leading = origin - start - inset;
+    let trailing = origin + extent + inset - start - size;
     if leading < 0.0 && trailing > 0.0 {
         0.0
     } else if leading < 0.0 || extent >= size {
@@ -1507,23 +1521,30 @@ mod tests {
         let mut events = EventDispatcher::new();
         events.dispatch(&view, bounds, &PlatformEvent::Focused(true),
             &mut EventContext::new(&theme, &theme.typography, &mut text));
-        let mut tab = |modifiers| {
-            let mut list = crate::draw_command::DisplayList::new();
-            let mut nodes = Vec::new();
-            view.paint(bounds, &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
-                .with_viewport_bounds(bounds)
-                .with_accessibility_nodes(&mut nodes));
-            events.set_accessibility_nodes(&nodes);
+        let mut tab = |modifiers, repaint| {
+            if repaint {
+                let mut list = crate::draw_command::DisplayList::new();
+                let mut nodes = Vec::new();
+                view.paint(bounds, &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+                    .with_viewport_bounds(bounds)
+                    .with_accessibility_nodes(&mut nodes));
+                events.set_accessibility_nodes(&nodes);
+            }
             let mut cx = EventContext::new(&theme, &theme.typography, &mut text);
             events.dispatch(&view, bounds, &PlatformEvent::KeyPressed { key: Key::Tab, modifiers }, &mut cx);
             events.dispatch(&view, bounds, &PlatformEvent::KeyReleased { key: Key::Tab, modifiers }, &mut cx);
         };
-        tab(KeyModifiers::default());
+        tab(KeyModifiers::default(), true);
         assert_eq!(left.offset_y(), 0.);
-        tab(KeyModifiers::default());
+        tab(KeyModifiers::default(), true);
         assert!(left.offset_y() > 160., "bottom button is outside the viewport");
         assert_eq!(right.offset_y(), 0.);
-        tab(KeyModifiers::from_bits(KeyModifiers::SHIFT));
+        // A second key can arrive before the compositor paints the new offset.
+        tab(KeyModifiers::from_bits(KeyModifiers::SHIFT), false);
+        assert_eq!(left.offset_y(), 0.);
+        tab(KeyModifiers::default(), true);
+        assert!(left.offset_y() > 160.);
+        tab(KeyModifiers::from_bits(KeyModifiers::SHIFT), true);
         assert_eq!(left.offset_y(), 0.);
     }
 
