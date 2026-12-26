@@ -31,7 +31,34 @@ validate_fragment('SDK version', $sdk_version);
 $arch //= architecture_name($target);
 validate_fragment('architecture', $arch);
 
-my @build = ('cargo', 'rustc', '--lib', '--crate-type', 'cdylib', '--release', '--locked');
+# Resolve Cargo configuration in this checkout, even when invoked from another project.
+chdir $root or die "cannot enter $root: $!\n";
+# Remap sources while compiling, including panic locations in dependencies.
+my %paths;
+for my $entry (
+    [$ENV{HOME}, '/build-home'],
+    [$ENV{CARGO_HOME}, '/cargo'],
+    [$ENV{RUSTUP_HOME}, '/toolchains'],
+    [$root, '/src/viewkit'],
+) {
+    my ($source, $destination) = @$entry;
+    next unless defined $source && length $source;
+    my $absolute = abs_path($source) // die "invalid build directory\n";
+    die "invalid build directory\n" if $absolute eq '/' || $absolute =~ /\x1f/;
+    $paths{$absolute} = $destination;
+}
+my @flags = exists $ENV{CARGO_ENCODED_RUSTFLAGS}
+    ? split(/\x1f/, $ENV{CARGO_ENCODED_RUSTFLAGS})
+    : split(' ', $ENV{RUSTFLAGS} // '');
+# rustc applies the last matching rule.
+for my $source (sort { length($a) <=> length($b) || $a cmp $b } keys %paths) {
+    push @flags, "--remap-path-prefix=$source=$paths{$source}";
+}
+$ENV{CARGO_ENCODED_RUSTFLAGS} = join("\x1f", @flags);
+my @build = (
+    'cargo', 'rustc', '--lib', '--crate-type', 'cdylib', '--release', '--locked',
+    '--target-dir', File::Spec->catdir($root, 'target'),
+);
 push @build, '--target', $target if defined $target;
 run(@build);
 
@@ -105,6 +132,24 @@ sub stage_file {
     require_file($source);
     make_path(dirname($destination));
     copy($source, $destination) or die "failed to copy $source: $!\n";
+    open my $file, '<:raw', $destination or die "cannot check staged release: $!\n";
+    my $tail = '';
+    my $overlap = 512;
+    for my $path (keys %paths) {
+        $overlap = length($path) + 1 if length($path) >= $overlap;
+    }
+    while (1) {
+        my $count = read($file, my $chunk, 1024 * 1024);
+        defined $count or die "cannot read staged release: $!\n";
+        last unless $count;
+        my $data = $tail . $chunk;
+        if ($data =~ m{/(?:home|Users)/[^/\x00\s"<>]+/|/opt/hostedtoolcache/}
+            || grep { $data =~ m{\Q$_\E(?:/|[\x00\s"<>]|\z)} } keys %paths) {
+            die "build path in staged file " . basename($destination) . "\n";
+        }
+        $tail = length($data) > $overlap ? substr($data, -$overlap) : $data;
+    }
+    close $file or die "cannot close staged release: $!\n";
 }
 
 sub require_file {
@@ -137,6 +182,10 @@ sub run {
     my (@command) = @_;
     print '+ ' . join(' ', @command) . "\n";
     system @command;
+    $? != -1 or die "failed to execute $command[0]: $!\n";
+    if ($? & 127) {
+        die "$command[0] terminated by signal " . ($? & 127) . "\n";
+    }
     my $status = $? >> 8;
     $status == 0 or die "$command[0] exited with status $status\n";
 }
