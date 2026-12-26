@@ -52,6 +52,7 @@ pub struct TextMeasurer {
     measurements: HashMap<TextMeasurementKey, Size>,
     ink_measurements: HashMap<TextMeasurementKey, Option<(f32, f32)>>,
     ink_cache: SwashCache,
+    glyph_extents: HashMap<cosmic_text::CacheKey, Option<(i32, u32)>>,
     baselines: HashMap<TextMeasurementKey, Option<f32>>,
 }
 
@@ -70,6 +71,7 @@ impl TextMeasurer {
             measurements: HashMap::new(),
             ink_measurements: HashMap::new(),
             ink_cache: SwashCache::new(),
+            glyph_extents: HashMap::new(),
             baselines: HashMap::new(),
         }
     }
@@ -81,6 +83,7 @@ impl TextMeasurer {
             self.ink_measurements.clear();
             self.baselines.clear();
             self.ink_cache = SwashCache::new();
+            self.glyph_extents.clear();
         }
         if !family.is_empty() {
             let system = self.font_system.get_or_insert_with(create_font_system);
@@ -195,13 +198,21 @@ impl TextMeasurer {
         for run in buffer.layout_runs() {
             for glyph in run.glyphs {
                 let physical = glyph.physical((0.0, run.line_y.round()), 1.0);
-                if let Some(image) = self.ink_cache.get_image(font_system, physical.cache_key) {
-                    if image.placement.width == 0 || image.placement.height == 0 {
-                        continue;
-                    }
-                    let y = physical.y as f32 - image.placement.top as f32;
+                // Layout needs only vertical extents. The renderer owns the
+                // pixels, which can otherwise accumulate across sizes and fonts.
+                if self.glyph_extents.len() >= TEXT_MEASUREMENT_CACHE_CAPACITY * 4 {
+                    self.glyph_extents.clear();
+                }
+                let extent = self.glyph_extents.entry(physical.cache_key).or_insert_with(|| {
+                    let image = self.ink_cache.get_image_uncached(font_system, physical.cache_key)?;
+                    let placement = image.placement;
+                    (placement.width > 0 && placement.height > 0)
+                        .then_some((placement.top, placement.height))
+                });
+                if let Some((offset, height)) = *extent {
+                    let y = physical.y as f32 - offset as f32;
                     top = top.min(y);
-                    bottom = bottom.max(y + image.placement.height as f32);
+                    bottom = bottom.max(y + height as f32);
                 }
             }
         }
@@ -382,4 +393,28 @@ fn optical_size_applies_only_to_latin_ui_runs_and_preserves_line_height() {
         assert_eq!(glyph.font_size, if glyph.start == 0 { 20. } else { 21. });
     }
     assert!(run.glyphs.len() >= 3);
+}
+
+#[test]
+fn measuring_many_glyphs_does_not_keep_their_pixel_buffers() {
+    let mut measurer = TextMeasurer::new();
+    let mut sample = TextMeasurementKey {
+        omochi: omochi_type(),
+        text: String::new(),
+        font_family: "sans-serif".into(),
+        font_size_bits: 48.0f32.to_bits(),
+        line_height_bits: 64.0f32.to_bits(),
+        maximum_width_bits: None,
+        weight: 400,
+        alignment: TextAlignment::Start,
+    };
+    for code in (0x4e00..0x5600).step_by(64) {
+        sample.text = (code..code + 64).filter_map(char::from_u32).collect();
+        let bounds = measurer.vertical_ink_bounds(sample.clone());
+        assert!(bounds.is_some());
+        assert_eq!(measurer.vertical_ink_bounds(sample.clone()), bounds);
+    }
+    let bytes: usize = measurer.ink_cache.image_cache.values().flatten()
+        .map(|image| image.data.len()).sum();
+    assert_eq!(bytes, 0);
 }
