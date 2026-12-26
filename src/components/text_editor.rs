@@ -66,6 +66,7 @@ struct TextEditorInteractionInner {
     cached_layout_wrap_width: Option<f32>,
     cached_line_ranges: Vec<Range<usize>>,
     cached_line_widths: Vec<f32>,
+    cached_max_width: f32,
     caret_blink_origin: Option<Instant>,
     undo: Vec<EditorSnapshot>,
     redo: Vec<EditorSnapshot>,
@@ -103,6 +104,7 @@ impl Default for TextEditorInteractionInner {
             cached_layout_wrap_width: None,
             cached_line_ranges: Vec::new(),
             cached_line_widths: Vec::new(),
+            cached_max_width: 0.,
             caret_blink_origin: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -413,10 +415,14 @@ impl TextEditorInteractionState {
         if !operation(&mut inner) {
             return false;
         }
-        if Self::snapshot(&inner) == before {
+        let text_changed = inner.value != before.value;
+        if !text_changed
+            && inner.cursor == before.cursor
+            && inner.selection_anchor == before.selection_anchor
+        {
             return false;
         }
-        if inner.value != before.value {
+        if text_changed {
             inner.revision = inner.revision.wrapping_add(1);
             update_statistics(&mut inner);
             let now = Instant::now();
@@ -752,8 +758,15 @@ impl TextEditor {
     }
 
     fn synchronize(&self) {
+        if self.binding.is_none() && self.on_change.is_none() {
+            return;
+        }
         let value = self.interaction.value();
         if let Some(binding) = self.binding.as_ref() {
+            if self.on_change.is_none() {
+                binding.set_without_notification(value);
+                return;
+            }
             binding.set_without_notification(value.clone());
         }
         if let Some(callback) = self.on_change.as_ref() {
@@ -780,11 +793,7 @@ impl TextEditor {
         let target_line = ((point.y - bounds.origin.y - padding + inner.scroll_y) / line_height)
             .floor()
             .max(0.0) as usize;
-        let lines = if self.line_wrap && !inner.cached_line_ranges.is_empty() {
-            inner.cached_line_ranges.clone()
-        } else {
-            line_ranges(&inner.value)
-        };
+        let lines = &inner.cached_line_ranges;
         let range = lines
             .get(target_line)
             .or_else(|| lines.last())
@@ -851,17 +860,28 @@ impl TextEditor {
         self.set_cursor(target, extend)
     }
 
+    fn navigation_lines<'a>(
+        &self,
+        inner: &'a TextEditorInteractionInner,
+    ) -> std::borrow::Cow<'a, [Range<usize>]> {
+        // Key events may arrive after replacement but before the next paint.
+        if !inner.cached_line_ranges.is_empty()
+            && inner.cached_layout_value == inner.value
+            && inner.cached_layout_wrap_width.is_some() == self.line_wrap
+        {
+            std::borrow::Cow::Borrowed(&inner.cached_line_ranges)
+        } else {
+            std::borrow::Cow::Owned(line_ranges(&inner.value))
+        }
+    }
+
     fn move_vertical(&self, down: bool, extend: bool) -> bool {
         self.move_vertical_by(if down { 1 } else { -1 }, extend)
     }
 
     fn move_vertical_by(&self, amount: isize, extend: bool) -> bool {
         let inner = self.interaction.inner.borrow();
-        let lines = if self.line_wrap && !inner.cached_line_ranges.is_empty() {
-            inner.cached_line_ranges.clone()
-        } else {
-            line_ranges(&inner.value)
-        };
+        let lines = self.navigation_lines(&inner);
         let (line_index, column) = line_and_column(&inner.value, inner.cursor, &lines);
         let target_line = line_index
             .saturating_add_signed(amount)
@@ -873,11 +893,7 @@ impl TextEditor {
 
     fn move_line_edge(&self, end: bool, extend: bool) -> bool {
         let inner = self.interaction.inner.borrow();
-        let lines = if self.line_wrap && !inner.cached_line_ranges.is_empty() {
-            inner.cached_line_ranges.clone()
-        } else {
-            line_ranges(&inner.value)
-        };
+        let lines = self.navigation_lines(&inner);
         let (line, _) = line_and_column(&inner.value, inner.cursor, &lines);
         let target = if end {
             lines[line].end
@@ -929,12 +945,7 @@ impl TextEditor {
                     .width
             },
         );
-        let width = inner
-            .cached_line_widths
-            .iter()
-            .copied()
-            .fold(0.0_f32, f32::max)
-            + context.theme.text_field.caret_width;
+        let width = inner.cached_max_width + context.theme.text_field.caret_width;
         let line_count = inner.cached_line_ranges.len();
         Size::new(width, line_count as f32 * line_height)
     }
@@ -1063,8 +1074,7 @@ impl View for TextEditor {
         let content = Self::content_bounds(bounds, padding);
         let mut inner = self.interaction.inner.borrow_mut();
         inner.enabled = self.enabled;
-        let value = inner.value.clone();
-        let cursor = inner.cursor.min(value.len());
+        let cursor = inner.cursor.min(inner.value.len());
         let selection = selection_range(&inner);
         let focused = inner.focused && inner.enabled;
         let marked = inner.input_method.marked_range();
@@ -1083,11 +1093,8 @@ impl View for TextEditor {
                     .width
             },
         );
-        let lines = inner.cached_line_ranges.clone();
-        let line_widths = inner.cached_line_widths.clone();
-        let content_width = line_widths.iter().copied().fold(0.0_f32, f32::max)
-            + context.theme.text_field.caret_width;
-        let content_height = lines.len() as f32 * line_height;
+        let content_width = inner.cached_max_width + context.theme.text_field.caret_width;
+        let content_height = inner.cached_line_ranges.len() as f32 * line_height;
         let maximum_x = if self.line_wrap {
             0.0
         } else {
@@ -1100,8 +1107,8 @@ impl View for TextEditor {
         inner.scroll_x = inner.scroll_x.clamp(0.0, maximum_x);
         inner.scroll_y = inner.scroll_y.clamp(0.0, maximum_y);
 
-        let (cursor_line, _) = line_and_column(&value, cursor, &lines);
-        let cursor_prefix = &value[lines[cursor_line].start..cursor];
+        let cursor_line = line_at(cursor, &inner.cached_line_ranges);
+        let cursor_prefix = &inner.value[inner.cached_line_ranges[cursor_line].start..cursor];
         let cursor_x = self
             .text(cursor_prefix)
             .measure_unbounded_with_typography(context.text_measurer, context.typography)
@@ -1155,6 +1162,10 @@ impl View for TextEditor {
             ),
         ));
 
+        let document = self.interaction.inner.borrow();
+        let value = &document.value;
+        let lines = &document.cached_line_ranges;
+        let line_widths = &document.cached_line_widths;
         let has_selection = selection.is_some();
         context.record_command_status(CommandStatus::new(
             commands::COPY,
@@ -1433,6 +1444,7 @@ impl View for TextEditor {
             }
         }
 
+        drop(document);
         if focused && !self.read_only && selection.is_none() {
             let now = Instant::now();
             let (visible, next_redraw) = caret_state(&self.interaction, now);
@@ -2379,14 +2391,15 @@ fn refresh_line_width_cache(
         return;
     }
 
-    let value = inner.value.clone();
-    let ranges = visual_line_ranges(&value, wrap_width, &mut measure);
+    let value = &inner.value;
+    let ranges = visual_line_ranges(value, wrap_width, &mut measure);
     inner.cached_line_widths = ranges
         .iter()
         .map(|range| measure(value[range.clone()].to_owned()))
         .collect();
+    inner.cached_max_width = inner.cached_line_widths.iter().copied().fold(0., f32::max);
     inner.cached_line_ranges = ranges;
-    inner.cached_layout_value = value;
+    inner.cached_layout_value.clone_from(value);
     inner.cached_layout_monospaced = monospaced;
     inner.cached_layout_line_height = line_height;
     inner.cached_layout_wrap_width = wrap_width;
@@ -2407,74 +2420,71 @@ fn visual_line_ranges(
             continue;
         }
         let line = &value[logical.clone()];
-        if measure(line.to_owned()) <= wrap_width {
-            visual.push(logical);
-            continue;
-        }
-
-        let mut boundaries: Vec<usize> = line.char_indices().map(|(index, _)| index).collect();
-        boundaries.push(line.len());
-        let mut start_index = 0usize;
-        while start_index + 1 < boundaries.len() {
-            let mut low = start_index + 1;
-            let mut high = boundaries.len() - 1;
-            let mut fitting = low;
-            while low <= high {
-                let middle = low + (high - low) / 2;
-                let width = measure(line[boundaries[start_index]..boundaries[middle]].to_owned());
-                if width <= wrap_width || middle == start_index + 1 {
-                    fitting = middle;
-                    low = middle + 1;
-                } else {
-                    high = middle.saturating_sub(1);
-                }
-            }
-
-            if fitting < boundaries.len() - 1 {
-                let segment = &line[boundaries[start_index]..boundaries[fitting]];
-                if let Some((break_index, character)) = segment
-                    .char_indices()
-                    .rev()
-                    .find(|(_, character)| character.is_whitespace())
+        let mut start = 0;
+        while start < line.len() {
+            let rest = &line[start..];
+            let mut end = fitting_prefix(rest, wrap_width, measure);
+            if end < rest.len() {
+                if let Some((offset, space)) = rest[..end].char_indices().rev()
+                    .find(|(_, ch)| ch.is_whitespace())
                 {
-                    let after_break = boundaries[start_index] + break_index + character.len_utf8();
-                    if after_break > boundaries[start_index] {
-                        fitting = boundaries.binary_search(&after_break).unwrap_or(fitting);
-                    }
+                    end = offset + space.len_utf8();
                 }
-
-                while fitting < boundaries.len() - 1
-                    && line[boundaries[fitting]..]
-                        .chars()
-                        .next()
-                        .is_some_and(char::is_whitespace)
-                {
-                    fitting += 1;
-                }
+                end = rest.len() - rest[end..].trim_start().len();
             }
-
-            let start = logical.start + boundaries[start_index];
-            let end = logical.start + boundaries[fitting];
-            visual.push(start..end);
-            start_index = fitting;
+            visual.push(logical.start + start..logical.start + start + end);
+            start += end;
         }
     }
     visual
+}
+
+// Bound measurements by the width of one visual row, even when a document
+// has no newlines. Probe exponentially, then bisect only the last interval.
+// The first character always fits so even a narrow viewport makes progress.
+fn fitting_prefix(text: &str, width: f32, measure: &mut impl FnMut(String) -> f32) -> usize {
+    let mut low = text.ceil_char_boundary(1);
+    let mut high = text.ceil_char_boundary(128);
+    while high > low {
+        if measure(text[..high].to_owned()) <= width {
+            low = high;
+            high = text.ceil_char_boundary(high.saturating_mul(2));
+        } else {
+            break;
+        }
+    }
+    while high > low {
+        let mid = text.floor_char_boundary(low + (high - low) / 2)
+            .max(text.ceil_char_boundary(low + 1));
+        if mid == high {
+            break;
+        }
+        if measure(text[..mid].to_owned()) <= width {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    low
 }
 
 fn normalize_newlines(value: String) -> String {
     if !value.contains('\r') {
         return value;
     }
-    // CR and CRLF both shrink to a single LF. Avoid a second document-sized copy.
-    let mut normalized = String::with_capacity(value.len());
-    let mut parts = value.split('\r');
-    normalized.push_str(parts.next().unwrap_or_default());
-    for part in parts {
-        normalized.push('\n');
-        normalized.push_str(part.strip_prefix('\n').unwrap_or(part));
-    }
-    normalized
+    // Reuse the incoming allocation. Only ASCII bytes change, so all
+    // multibyte sequences retain their original UTF-8 boundaries.
+    let mut bytes = value.into_bytes();
+    let mut previous_cr = false;
+    bytes.retain_mut(|byte| {
+        let skip = previous_cr && *byte == b'\n';
+        previous_cr = *byte == b'\r';
+        if previous_cr {
+            *byte = b'\n';
+        }
+        !skip
+    });
+    String::from_utf8(bytes).expect("ASCII newline normalization preserves UTF-8")
 }
 
 fn update_statistics(inner: &mut TextEditorInteractionInner) {
@@ -2526,12 +2536,13 @@ fn next_boundary(value: &str, cursor: usize) -> usize {
         .unwrap_or(cursor)
 }
 
+fn line_at(cursor: usize, lines: &[Range<usize>]) -> usize {
+    lines.partition_point(|range| range.start <= cursor).saturating_sub(1)
+}
+
 fn line_and_column(value: &str, cursor: usize, lines: &[Range<usize>]) -> (usize, usize) {
     let cursor = clamp_boundary(value, cursor);
-    let line = lines
-        .iter()
-        .rposition(|range| cursor >= range.start && cursor <= range.end)
-        .unwrap_or(lines.len().saturating_sub(1));
+    let line = line_at(cursor, lines);
     let column = value[lines[line].start..cursor].chars().count();
     (line, column)
 }
@@ -2797,6 +2808,44 @@ mod tests {
     }
 
     #[test]
+    fn navigation_after_replacement_does_not_use_old_wrap_offsets() {
+        let state = TextEditorInteractionState::new();
+        let editor = TextEditor::with_interaction(state.clone()).line_wrap(true);
+        state.set_value("abcdefghijklmnop");
+        refresh_line_width_cache(&mut state.inner.borrow_mut(), false, 16., Some(4.), |s| s.len() as f32);
+        state.set_value("あ");
+        editor.move_vertical(true, false);
+        assert_eq!(state.inner.borrow().cursor, "あ".len());
+        editor.move_line_edge(false, false);
+        assert_eq!(state.inner.borrow().cursor, 0);
+    }
+
+    #[test]
+    fn wrapping_mixed_width_codepoints_matches_character_boundaries() {
+        let text = "xあ🦀é".repeat(90);
+        for width in [1, 2, 3, 4, 5, 7, 20, 51, 52, 127, 257, 359, 360, 400] {
+            let rows = visual_line_ranges(&text, Some(width as f32), &mut |s| s.chars().count() as f32);
+            assert_eq!(rows.len(), 360usize.div_ceil(width));
+            for (i, row) in rows.iter().enumerate() {
+                assert_eq!(text[row.clone()].chars().count(), width.min(360 - i * width));
+            }
+        }
+    }
+
+    #[test]
+    fn wrapping_a_long_line_limits_the_total_text_measured() {
+        let text = "a日".repeat(8192);
+        let mut measured = 0;
+        let rows = visual_line_ranges(&text, Some(64.), &mut |s| {
+            measured += s.len();
+            s.chars().count() as f32
+        });
+        assert_eq!(rows.len(), 256);
+        assert!(rows.iter().all(|r| text[r.clone()].chars().count() == 64));
+        assert!(measured < 20 * text.len(), "measured {measured} bytes");
+    }
+
+    #[test]
     fn cursor_at_soft_wrap_boundary_uses_the_continuation_line() {
         let value = "abcdef";
         let lines = vec![0..3, 3..6];
@@ -2813,6 +2862,15 @@ mod tests {
         assert_eq!(state.value(), "one");
         assert!(state.redo());
         assert_eq!(state.value(), "one two");
+    }
+
+    #[test]
+    fn normalization_reuses_the_original_document_buffer() {
+        let source = "あ\r\r\n🦀\r\n\n".repeat(8192);
+        let allocation = source.as_ptr();
+        let normalized = normalize_newlines(source);
+        assert_eq!(normalized.as_ptr(), allocation);
+        assert_eq!(normalized, "あ\n\n🦀\n\n".repeat(8192));
     }
 
     #[test]
