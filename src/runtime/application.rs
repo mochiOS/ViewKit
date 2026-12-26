@@ -501,6 +501,14 @@ where
             .insert(id, WindowRuntime::new(title, &self.appearance));
     }
 
+    fn sync_title(&mut self, window: &dyn PlatformWindow, title: &str) {
+        let state = self.windows.get_mut(&window.id()).expect("window was ensured");
+        if state.alert.is_none() && state.title != title {
+            window.set_title(title);
+            title.clone_into(&mut state.title);
+        }
+    }
+
     fn sync_decoration(&mut self, window: &dyn PlatformWindow) {
         let id = window.id();
         self.ensure_window(id);
@@ -527,6 +535,8 @@ where
             return;
         }
         let options = self.app.window_for(id);
+        // A document may finish loading between input events.
+        self.sync_title(window, options.title());
         if options.is_fullscreen() || options.is_system_modal() || options.is_secure_overlay() {
             return;
         }
@@ -1118,15 +1128,7 @@ where
             window.request_redraw();
         }
 
-        let window_title = self.app.window_for(window.id()).title().to_owned();
-        let state = self
-            .windows
-            .get_mut(&window_id)
-            .expect("window was ensured");
-        if window_title != state.title {
-            window.set_title(&window_title);
-            state.title = window_title;
-        }
+        self.sync_title(window, self.app.window_for(window.id()).title());
     }
 
     fn draw(&mut self, window: &dyn PlatformWindow, display_list: &mut DisplayList) -> Rect {
@@ -2472,6 +2474,7 @@ mod tests {
 
         let _ = runtime.draw(&TestWindow(WindowId::PRIMARY), &mut display_list);
         assert_eq!(builds.get(), 2);
+        assert_eq!(runtime.windows[&WindowId::PRIMARY].title, "loaded");
     }
 
 
@@ -2638,7 +2641,7 @@ mod tests {
         }
 
         fn window(&self) -> WindowOptions {
-            WindowOptions::new("paint mutation test")
+            WindowOptions::new(if self.state.get() { "loaded" } else { "loading" })
         }
 
         fn body(&self, _context: &ViewContext) -> Self::Body {
