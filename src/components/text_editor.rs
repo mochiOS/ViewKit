@@ -142,6 +142,7 @@ impl TextEditorInteractionState {
         let value = normalize_newlines(value.into());
         let mut inner = self.inner.borrow_mut();
         inner.value = value;
+        inner.input_method = InputMethodState::default();
         inner.revision = inner.revision.wrapping_add(1);
         update_statistics(&mut inner);
         inner.cursor = inner.value.len();
@@ -180,6 +181,9 @@ impl TextEditorInteractionState {
         };
         let start = boundary(range.start);
         let end = boundary(range.end);
+        if inner.input_method.marked_range().is_some() {
+            inner.input_method = InputMethodState::default();
+        }
         inner.cursor = end;
         inner.selection_anchor = (start != end).then_some(start);
         inner.reveal_caret = true;
@@ -374,6 +378,7 @@ impl TextEditorInteractionState {
 
     fn restore(inner: &mut TextEditorInteractionInner, snapshot: EditorSnapshot) {
         inner.value = snapshot.value;
+        inner.input_method = InputMethodState::default();
         inner.revision = inner.revision.wrapping_add(1);
         update_statistics(inner);
         inner.cursor = snapshot.cursor.min(inner.value.len());
@@ -469,28 +474,18 @@ impl TextEditorInteractionState {
                 inner.selecting = false;
             }
             inner.input_method = input_method;
+            // A non-kana character can commit a pending reading and still
+            // require literal insertion. Keep both changes in one edit.
+            handled = handled || TextEditor::replace_selection(inner, text);
             handled
         });
         handled
     }
 
     fn input_method_action(&self, action: InputMethodAction) -> bool {
-        if matches!(
-            action,
-            InputMethodAction::Toggle | InputMethodAction::Synchronize
-        ) {
-            let mut inner = self.inner.borrow_mut();
-            let mut input_method = std::mem::take(&mut inner.input_method);
-            let mut cursor = inner.cursor;
-            input_method.commit(&mut inner.value, &mut cursor);
-            if matches!(action, InputMethodAction::Toggle) {
-                input_method.toggle();
-            } else {
-                input_method.synchronize();
-            }
-            inner.cursor = cursor;
-            inner.input_method = input_method;
-            return true;
+        // Navigation in a plain document must not snapshot the entire text.
+        if self.inner.borrow().input_method.marked_range().is_none() {
+            return false;
         }
         let mut handled = false;
         self.edit_with_kind(EditKind::Insert, |inner| {
@@ -519,23 +514,12 @@ impl TextEditorInteractionState {
                 InputMethodAction::Backspace => {
                     input_method.backspace(&mut inner.value, &mut cursor)
                 }
-                InputMethodAction::Toggle => unreachable!(),
-                InputMethodAction::Synchronize => unreachable!(),
             };
             inner.cursor = cursor;
             inner.input_method = input_method;
             handled
         });
         handled
-    }
-
-    fn commit_input_method_on_blur(&self) {
-        let mut inner = self.inner.borrow_mut();
-        let mut input_method = std::mem::take(&mut inner.input_method);
-        let mut cursor = inner.cursor;
-        input_method.commit_on_blur(&mut inner.value, &mut cursor);
-        inner.cursor = cursor;
-        inner.input_method = input_method;
     }
 }
 
@@ -549,8 +533,6 @@ enum InputMethodAction {
     CommitForNavigation,
     Cancel,
     Backspace,
-    Toggle,
-    Synchronize,
 }
 
 /// テキストのUTF-8バイト範囲に適用する表示色。無効・重複範囲は描画時に無視します。
@@ -762,6 +744,14 @@ impl TextEditor {
         )
     }
 
+    fn commit_composition(&self) {
+        let revision = self.interaction.revision();
+        self.interaction.input_method_action(InputMethodAction::CommitForNavigation);
+        if self.interaction.revision() != revision {
+            self.synchronize();
+        }
+    }
+
     fn synchronize(&self) {
         if self.binding.is_none() && self.on_change.is_none() {
             return;
@@ -910,6 +900,7 @@ impl TextEditor {
     }
 
     fn select_all(&self) -> bool {
+        self.commit_composition();
         let mut inner = self.interaction.inner.borrow_mut();
         if inner.value.is_empty() {
             return false;
@@ -927,6 +918,9 @@ impl TextEditor {
         let range = selection_range(inner).unwrap_or(inner.cursor..inner.cursor);
         if range.is_empty() && replacement.is_empty() {
             return false;
+        }
+        if inner.input_method.marked_range().is_some() {
+            inner.input_method = InputMethodState::default();
         }
         inner.value.replace_range(range.clone(), replacement);
         inner.cursor = range.start + replacement.len();
@@ -1561,8 +1555,8 @@ impl View for TextEditor {
             ViewEvent::KeyPressed {
                 key: Key::CapsLock, ..
             } if self.interaction.is_focused() => {
-                self.interaction
-                    .input_method_action(InputMethodAction::Synchronize);
+                self.commit_composition();
+                self.interaction.inner.borrow_mut().input_method.synchronize();
                 context.request_redraw_in(bounds);
                 EventResult::Consumed
             }
@@ -1637,8 +1631,7 @@ impl View for TextEditor {
                     context.request_redraw_in(bounds);
                     return EventResult::Consumed;
                 }
-                self.interaction
-                    .input_method_action(InputMethodAction::CommitForNavigation);
+                self.commit_composition();
                 let cursor = self.index_at_point(*position, bounds, context);
                 let mut inner = self.interaction.inner.borrow_mut();
                 inner.focused = self.enabled;
@@ -1705,6 +1698,9 @@ impl View for TextEditor {
                     return EventResult::Ignored;
                 }
                 let focused = bounds.contains(*position) && self.enabled;
+                if !focused {
+                    self.commit_composition();
+                }
                 let mut inner = self.interaction.inner.borrow_mut();
                 let changed = inner.focused != focused;
                 inner.focused = focused;
@@ -1722,17 +1718,15 @@ impl View for TextEditor {
             }
             ViewEvent::KeyboardFocusRequested { bounds: target } => {
                 let focused = target.is_some_and(|target| target == bounds) && self.enabled;
+                if !focused {
+                    self.commit_composition();
+                }
                 let mut inner = self.interaction.inner.borrow_mut();
                 let changed = inner.focused != focused;
                 inner.focused = focused;
                 if focused {
                     inner.caret_blink_origin = Some(Instant::now());
                 } else {
-                    let mut input_method = std::mem::take(&mut inner.input_method);
-                    let mut cursor = inner.cursor;
-                    input_method.commit_on_blur(&mut inner.value, &mut cursor);
-                    inner.cursor = cursor;
-                    inner.input_method = input_method;
                     inner.selecting = false;
                     inner.caret_blink_origin = None;
                 }
@@ -1743,7 +1737,7 @@ impl View for TextEditor {
                 EventResult::Ignored
             }
             ViewEvent::FocusChanged { focused: false } => {
-                self.interaction.commit_input_method_on_blur();
+                self.commit_composition();
                 let mut inner = self.interaction.inner.borrow_mut();
                 let changed = inner.focused || inner.selecting;
                 inner.focused = false;
@@ -1794,10 +1788,7 @@ impl View for TextEditor {
                     .filter(|character| *character == '\t' || !character.is_control())
                     .collect();
                 if !inserted.is_empty()
-                    && (self.interaction.input_method_text(&inserted)
-                        || self.interaction.edit_with_kind(EditKind::Insert, |inner| {
-                            Self::replace_selection(inner, &inserted)
-                        }))
+                    && self.interaction.input_method_text(&inserted)
                 {
                     self.synchronize();
                     self.interaction.reset_caret();
@@ -1809,8 +1800,8 @@ impl View for TextEditor {
                 key: Key::Space,
                 modifiers,
             } if self.interaction.is_focused() && modifiers.control() => {
-                self.interaction
-                    .input_method_action(InputMethodAction::Toggle);
+                self.commit_composition();
+                self.interaction.inner.borrow_mut().input_method.toggle();
                 context.request_redraw_in(bounds);
                 EventResult::Consumed
             }
@@ -2100,16 +2091,14 @@ impl View for TextEditor {
                 EventResult::Consumed
             }
             ViewEvent::ArrowLeft | ViewEvent::SelectLeft if self.interaction.is_focused() => {
-                self.interaction
-                    .input_method_action(InputMethodAction::CommitForNavigation);
+                self.commit_composition();
                 self.move_horizontal(false, matches!(event, ViewEvent::SelectLeft));
                 self.interaction.reset_caret();
                 context.request_redraw_in(bounds);
                 EventResult::Consumed
             }
             ViewEvent::ArrowRight | ViewEvent::SelectRight if self.interaction.is_focused() => {
-                self.interaction
-                    .input_method_action(InputMethodAction::CommitForNavigation);
+                self.commit_composition();
                 self.move_horizontal(true, matches!(event, ViewEvent::SelectRight));
                 self.interaction.reset_caret();
                 context.request_redraw_in(bounds);
@@ -2186,16 +2175,14 @@ impl View for TextEditor {
                 EventResult::Consumed
             }
             ViewEvent::Home | ViewEvent::SelectHome if self.interaction.is_focused() => {
-                self.interaction
-                    .input_method_action(InputMethodAction::CommitForNavigation);
+                self.commit_composition();
                 self.move_line_edge(false, matches!(event, ViewEvent::SelectHome));
                 self.interaction.reset_caret();
                 context.request_redraw_in(bounds);
                 EventResult::Consumed
             }
             ViewEvent::End | ViewEvent::SelectEnd if self.interaction.is_focused() => {
-                self.interaction
-                    .input_method_action(InputMethodAction::CommitForNavigation);
+                self.commit_composition();
                 self.move_line_edge(true, matches!(event, ViewEvent::SelectEnd));
                 self.interaction.reset_caret();
                 context.request_redraw_in(bounds);
@@ -2962,6 +2949,67 @@ mod tests {
             vertical.thumb.origin.y + vertical.thumb.size.height,
             vertical.track.origin.y + vertical.track.size.height,
         );
+    }
+
+    #[test]
+    fn composition_commit_updates_document_and_notifies_once() {
+        for event in [
+            ViewEvent::FocusChanged { focused: false },
+            ViewEvent::KeyboardFocusRequested { bounds: None },
+            ViewEvent::ArrowLeft,
+            ViewEvent::KeyPressed { key: Key::CapsLock, modifiers: Default::default() },
+        ] {
+            let state = TextEditorInteractionState::new();
+            state.set_value("本");
+            state.focus();
+            state.inner.borrow_mut().input_method.enabled_override = Some(true);
+            assert!(state.input_method_text("n"));
+            let revision = state.revision();
+            let changes = Rc::new(RefCell::new(Vec::new()));
+            let calls = changes.clone();
+            let editor = TextEditor::with_interaction(state.clone())
+                .on_change(move |text| calls.borrow_mut().push(text.to_owned()));
+            let mut measurer = TextMeasurer::new();
+            let mut cx = EventContext::new(&Theme::DEFAULT, &Typography::DEFAULT, &mut measurer);
+            let bounds = Rect::new(0., 0., 320., 200.);
+            editor.handle_event(bounds, &event, &mut cx);
+            editor.handle_event(bounds, &ViewEvent::FocusChanged { focused: false }, &mut cx);
+            assert_eq!(state.value(), "本ん");
+            assert_eq!(state.revision(), revision + 1);
+            assert_eq!(&*changes.borrow(), &["本ん"]);
+            assert!(state.undo());
+            assert_eq!(state.value(), "本");
+        }
+    }
+
+    #[test]
+    fn composition_and_following_literal_form_one_edit() {
+        let state = TextEditorInteractionState::new();
+        state.set_value("文");
+        state.inner.borrow_mut().input_method.enabled_override = Some(true);
+        assert!(state.input_method_text("n"));
+        let revision = state.revision();
+        assert!(state.input_method_text("字"));
+        assert_eq!(state.value(), "文ん字");
+        assert_eq!(state.revision(), revision + 1);
+        assert!(state.undo());
+        assert_eq!(state.value(), "文");
+    }
+
+    #[test]
+    fn composition_cannot_overwrite_replaced_or_undone_text() {
+        for undo in [false, true] {
+            let state = TextEditorInteractionState::new();
+            state.set_value("text");
+            state.inner.borrow_mut().input_method.enabled_override = Some(true);
+            assert!(state.input_method_text("n"));
+            if undo {
+                assert!(state.undo());
+            } else {
+                state.set_value("a");
+            }
+            assert!(state.inner.borrow().input_method.marked_range().is_none());
+        }
     }
 
     #[test]
