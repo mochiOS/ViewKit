@@ -15,13 +15,13 @@ use winit::window::Window;
 use crate::draw_command::{
     DisplayList, DrawCommand, ImageCommand, ImageSampling, SvgCommand, TextCommand,
 };
-use crate::font::{create_font_system, resolve_font_family};
+use crate::font::create_font_system;
 use crate::geometry::Rect;
 use crate::renderer::{Renderer, Viewport};
 use crate::theme::Color;
-use crate::typography::TextAlignment;
+use crate::typography::layout::TextLayoutKey;
 use cosmic_text::{
-    Attrs, Buffer, Color as CosmicColor, FontSystem, Metrics, Shaping, SwashCache, Weight,
+    Buffer, Color as CosmicColor, FontSystem, SwashCache,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -48,65 +48,10 @@ pub enum SoftwareRendererError {
     ImagePixmapAllocation { width: u32, height: u32 },
 }
 
-const TEXT_LAYOUT_CACHE_CAPACITY: usize = 1024;
 const SVG_SMALL_RENDER_LIMIT: f32 = 256.0;
 const SVG_SMALL_RENDER_SUPERSAMPLE: f32 = 2.0;
 const IMAGE_SMALL_RENDER_LIMIT: f32 = 256.0;
 const IMAGE_SMALL_RENDER_SUPERSAMPLE: f32 = 3.0;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct TextLayoutKey {
-    omochi: bool,
-    text: String,
-    font_family: String,
-
-    font_size_bits: u32,
-    line_height_bits: u32,
-
-    width_bits: u32,
-    height_bits: u32,
-    scale_bits: u32,
-
-    weight: u16,
-    alignment: u8,
-}
-
-impl TextLayoutKey {
-    fn new(command: &TextCommand, scale: f32) -> Self {
-        Self {
-            omochi: crate::typography::omochi_type(),
-            text: command.text.clone(),
-            font_family: command.font_family.clone(),
-
-            font_size_bits: canonical_f32_bits(command.font_size),
-            line_height_bits: canonical_f32_bits(command.line_height),
-
-            width_bits: canonical_f32_bits(command.bounds.size.width),
-            height_bits: canonical_f32_bits(command.bounds.size.height),
-            scale_bits: canonical_f32_bits(scale),
-
-            weight: command.weight.clamp(1, 1000),
-            alignment: alignment_key(command.alignment),
-        }
-    }
-}
-
-fn canonical_f32_bits(value: f32) -> u32 {
-    if value == 0.0 {
-        0.0_f32.to_bits()
-    } else {
-        value.to_bits()
-    }
-}
-
-const fn alignment_key(alignment: TextAlignment) -> u8 {
-    match alignment {
-        TextAlignment::Start => 0,
-        TextAlignment::Center => 1,
-        TextAlignment::End => 2,
-        TextAlignment::Justified => 3,
-    }
-}
 
 pub struct SoftwareRenderer {
     surface: Surface<OwnedDisplayHandle, Rc<Window>>,
@@ -1120,16 +1065,11 @@ fn draw_text_command(
         return;
     }
 
-    crate::font::ensure_requested_face(font_system, &command.font_family);
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {
         1.0
     };
-
-    let font_size = (command.font_size * scale).max(1.0);
-
-    let line_height = (command.line_height * scale).max(font_size);
 
     let width = (command.bounds.size.width * scale).max(0.0);
 
@@ -1138,39 +1078,6 @@ fn draw_text_command(
     let origin_x = (command.bounds.origin.x * scale).round();
 
     let origin_y = command.bounds.origin.y * scale;
-
-    let key = TextLayoutKey::new(command, scale);
-
-    if !layout_cache.contains_key(&key) {
-        if layout_cache.len() >= TEXT_LAYOUT_CACHE_CAPACITY {
-            layout_cache.clear();
-        }
-
-        let metrics = Metrics::new(font_size, line_height);
-
-        let mut buffer = Buffer::new(font_system, metrics);
-
-        {
-            let mut buffer_with_font_system = buffer.borrow_with(font_system);
-
-            buffer_with_font_system.set_size(Some(width), Some(height));
-
-            let attrs = Attrs::new()
-                .family(resolve_font_family(command.font_family.as_str()))
-                .weight(Weight(command.weight.clamp(1, 1000)));
-
-            crate::typography::shape_label(
-                &mut buffer_with_font_system,
-                command.text.as_str(),
-                &attrs,
-                Shaping::Advanced,
-                command.alignment.to_cosmic(),
-            );
-        }
-
-        layout_cache.insert(key.clone(), buffer);
-    }
-
     let text_color = CosmicColor::rgba(
         command.color.red,
         command.color.green,
@@ -1182,24 +1089,7 @@ fn draw_text_command(
         return;
     };
 
-    let physical_glyphs = {
-        let buffer = layout_cache
-            .get_mut(&key)
-            .expect("Text layout cache does not exist");
-        let mut buffer = buffer.borrow_with(font_system);
-        let mut physical_glyphs = Vec::new();
-
-        for run in buffer.layout_runs() {
-            let baseline_y = (origin_y + run.line_y).round();
-
-            for glyph in run.glyphs {
-                physical_glyphs.push(glyph.physical((origin_x, baseline_y), 1.0));
-            }
-        }
-
-        physical_glyphs
-    };
-
+    let physical_glyphs = crate::typography::layout::physical_glyphs(layout_cache, font_system, command, scale);
     for physical_glyph in physical_glyphs {
         swash_cache.with_pixels(
             font_system,

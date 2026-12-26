@@ -1,5 +1,7 @@
 //! 文字スタイルを定義
 
+pub(crate) mod layout;
+
 use crate::font::create_font_system;
 use crate::geometry::Size;
 use crate::theme::{FigmaTokens, TypographyToken};

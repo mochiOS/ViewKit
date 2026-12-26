@@ -1070,68 +1070,7 @@ impl GpuSceneRenderer {
         if command.bounds.intersection(self.current_clip()).is_none() {
             return Ok(());
         }
-        crate::font::ensure_requested_face(font_system, &command.font_family);
-        let create_buffer = |font_system: &mut FontSystem| {
-            let font_size = (command.font_size * scale).max(1.0);
-            let line_height = (command.line_height * scale).max(font_size);
-            let mut buffer = Buffer::new(font_system, Metrics::new(font_size, line_height));
-            let mut borrowed = buffer.borrow_with(font_system);
-            borrowed.set_size(
-                Some(command.bounds.size.width * scale),
-                Some(command.bounds.size.height * scale),
-            );
-            let attrs = Attrs::new()
-                .family(resolve_font_family(command.font_family.as_str()))
-                .weight(Weight(command.weight.clamp(1, 1000)));
-            crate::typography::shape_label(
-                &mut borrowed,
-                command.text.as_str(),
-                &attrs,
-                Shaping::Advanced,
-                command.alignment.to_cosmic(),
-            );
-            drop(borrowed);
-            buffer
-        };
-        let key = TextLayoutKey::new(command, scale);
-        if !layout_cache.contains_key(&key) {
-            if layout_cache.len() >= TEXT_LAYOUT_CACHE_CAPACITY {
-                layout_cache.clear();
-            }
-            layout_cache.insert(key.clone(), create_buffer(font_system));
-        }
-        let Some(buffer) = layout_cache.get_mut(&key) else {
-            return Ok(());
-        };
-        if !command.cache_layout {
-            let mut borrowed = buffer.borrow_with(font_system);
-            borrowed.set_size(
-                Some(command.bounds.size.width * scale),
-                Some(command.bounds.size.height * scale),
-            );
-            let attrs = Attrs::new()
-                .family(resolve_font_family(command.font_family.as_str()))
-                .weight(Weight(command.weight.clamp(1, 1000)));
-            crate::typography::shape_label(
-                &mut borrowed,
-                command.text.as_str(),
-                &attrs,
-                Shaping::Advanced,
-                command.alignment.to_cosmic(),
-            );
-        }
-        let origin_x =
-            crate::renderer::PixelGrid::new(scale as f64).physical(command.bounds.origin.x);
-        let origin_y = command.bounds.origin.y * scale;
-        let mut borrowed = buffer.borrow_with(font_system);
-        let mut glyphs = Vec::new();
-        for run in borrowed.layout_runs() {
-            let baseline_y = crate::renderer::PixelGrid::new(1.0).physical(origin_y + run.line_y);
-            for glyph in run.glyphs {
-                glyphs.push(glyph.physical((origin_x, baseline_y), 1.0));
-            }
-        }
-        drop(borrowed);
+        let glyphs = crate::typography::layout::physical_glyphs(layout_cache, font_system, command, scale);
         let text_color = CosmicColor::rgba(
             command.color.red,
             command.color.green,

@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use cosmic_text::{
-    Attrs, Buffer, Color as CosmicColor, FontSystem, Metrics, Shaping, SwashCache, Weight,
+    Buffer, Color as CosmicColor, FontSystem, SwashCache,
 };
 use mochi_user_platform::memory_object;
 use mochi_user_syscall as syscall;
@@ -17,7 +17,7 @@ use tiny_skia::{
 use crate::draw_command::{
     DisplayList, DrawCommand, ImageCommand, ImageSampling, SvgCommand, TextCommand,
 };
-use crate::font::{create_font_system, resolve_font_family};
+use crate::font::create_font_system;
 use crate::geometry::{Rect, Size};
 use crate::image::ImageData;
 use crate::platform::{
@@ -44,7 +44,8 @@ use buffer::{PhysicalDirtyRect, SharedBuffer};
 use connection::*;
 use gpu_renderer::GpuSceneRenderer;
 use present::damage_token_request;
-use renderer::{TextLayoutKey, render_display_list};
+use renderer::render_display_list;
+use crate::typography::layout::TextLayoutKey;
 pub use renderer::{render_offscreen_xrgb, render_offscreen_xrgb_with_text};
 use surface::{
     CompositorSurface, attach_buffer, attach_gpu_scene, renderer_caps, set_cursor_image,
@@ -161,7 +162,6 @@ const INPUT_FLAG_RELEASE: u16 = 1 << 1;
 const INPUT_MOD_SHIFT: u32 = 1 << 0;
 const INPUT_MOD_CONTROL: u32 = 1 << 1;
 const INPUT_MOD_ALT: u32 = 1 << 2;
-const TEXT_LAYOUT_CACHE_CAPACITY: usize = 1024;
 const CURSOR_SVG_PATH: &str = "/system/icons/cursor.svg";
 const CURSOR_WIDTH: u32 = 16;
 const CURSOR_HEIGHT: u32 = 27;
