@@ -333,6 +333,7 @@ pub struct EventContext<'a> {
     cursor_icon: Option<CursorIcon>,
     context_menu_request: Option<ContextMenuRequest>,
     keyboard_focus_request: Option<KeyboardFocusRequest>,
+    pub(crate) tab_target: Option<(usize, Rect)>,
     keyboard_focus_identity: Option<AccessibilityIdentity>,
     focus_after_layout: Option<crate::accessibility::AccessibilityIdentity>,
     keyboard_capture_request: Option<bool>,
@@ -440,6 +441,7 @@ impl<'a> EventContext<'a> {
             cursor_icon: None,
             context_menu_request: None,
             keyboard_focus_request: None,
+            tab_target: None,
             keyboard_focus_identity: None,
             focus_after_layout: None,
             keyboard_capture_request: None,
@@ -639,14 +641,16 @@ enum KeyboardFocusRequest {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct FocusTarget {
+    node_index: usize,
     bounds: Rect,
     identity: Option<AccessibilityIdentity>,
     supports_touch_drag: bool,
 }
 
-impl From<&AccessibilityNode> for FocusTarget {
-    fn from(node: &AccessibilityNode) -> Self {
+impl From<(usize, &AccessibilityNode)> for FocusTarget {
+    fn from((node_index, node): (usize, &AccessibilityNode)) -> Self {
         Self {
+            node_index,
             bounds: node.bounds,
             identity: node.identity,
             supports_touch_drag: matches!(
@@ -763,19 +767,9 @@ impl EventDispatcher {
             }
         }
 
-        for (scope_position, (scope_index, bounds)) in
-            scope_entries.iter().enumerate().skip(common_scope_count)
-        {
-            let next_scope_index = scope_entries
-                .get(scope_position + 1)
-                .map(|(index, _)| *index)
-                .unwrap_or(nodes.len());
-            let target = nodes[scope_index + 1..next_scope_index]
-                .iter()
-                .find(|node| node.focusable && node.enabled)
-                .or_else(|| {
-                    nodes[scope_index + 1..].iter().find(|node| node.focusable && node.enabled)
-                })
+        for (scope_index, bounds) in scope_entries.iter().skip(common_scope_count) {
+            let target = nodes.iter().enumerate().skip(scope_index + 1)
+                .find(|(_, node)| node.focusable && node.enabled)
                 .map(FocusTarget::from);
             self.focus_scopes.push(FocusScopeState {
                 bounds: *bounds,
@@ -787,9 +781,8 @@ impl EventDispatcher {
         let focus_start = scope_entries.last().map_or(0, |(index, _)| index + 1);
         self.focus_order.clear();
         self.focus_order.extend(
-            nodes[focus_start..]
-                .iter()
-                .filter(|node| node.focusable && node.enabled)
+            nodes.iter().enumerate().skip(focus_start)
+                .filter(|(_, node)| node.focusable && node.enabled)
                 .map(FocusTarget::from),
         );
 
@@ -1104,7 +1097,11 @@ impl EventDispatcher {
                 context,
             ));
             self.focused = self.next_focus(modifiers.shift());
-            return result.merge(self.deliver_keyboard_focus(root, bounds, context));
+            let previous = context.tab_target;
+            context.tab_target = self.focused.map(|target| (target.node_index, target.bounds));
+            let focus = self.deliver_keyboard_focus(root, bounds, context);
+            context.tab_target = previous;
+            return result.merge(focus);
         }
 
         let is_primary_press = matches!(
@@ -1999,7 +1996,7 @@ mod unfocused_state_tests {
         second.focusable = true;
         let mut d = EventDispatcher::new();
         d.window_focused = true;
-        d.focused = Some(FocusTarget { bounds: a, identity: None, supports_touch_drag: false });
+        d.focused = Some(FocusTarget { node_index: 0, bounds: a, identity: None, supports_touch_drag: false });
         d.set_accessibility_nodes(&[second.clone()]);
         assert_eq!(d.focused.map(|target| target.bounds), None);
         assert!(d.pending_focus_request);
@@ -2117,7 +2114,7 @@ mod identified_focus_tests {
         second.bounds = b;
         let mut d = EventDispatcher::new();
         d.window_focused = true;
-        d.focused = Some(FocusTarget { bounds: a, identity: first.identity, supports_touch_drag: false });
+        d.focused = Some(FocusTarget { node_index: 0, bounds: a, identity: first.identity, supports_touch_drag: false });
         first.bounds = b;
         second.bounds = a;
         d.set_accessibility_nodes(&[first, second.clone()]);
@@ -2147,7 +2144,7 @@ mod identified_focus_tests {
         next.bounds = new;
         next.identity = Some(AccessibilityIdentity::Interaction(42));
         dispatcher.set_accessibility_nodes(&[first.clone()]);
-        dispatcher.focused = Some(FocusTarget::from(&first));
+        dispatcher.focused = Some(FocusTarget::from((0, &first)));
         dispatcher.focus_after_layout = next.identity;
         dispatcher.set_accessibility_nodes(&[next.clone()]);
         assert_eq!(dispatcher.focused.map(|target| target.bounds), Some(new));

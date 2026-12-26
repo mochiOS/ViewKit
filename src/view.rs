@@ -295,6 +295,10 @@ impl<'a> PaintContext<'a> {
         }
     }
 
+    pub(crate) fn accessibility_count(&self) -> usize {
+        self.accessibility_nodes.as_ref().map_or(0, |nodes| nodes.len())
+    }
+
     pub fn record_accessibility(&mut self, node: AccessibilityNode) {
         if node.bounds.is_empty() {
             return;

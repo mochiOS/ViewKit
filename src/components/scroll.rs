@@ -55,6 +55,8 @@ impl ScrollBarVisibility {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct ScrollStateInner {
+    // Bounds alone cannot distinguish offscreen controls in adjacent panes.
+    child_nodes: (usize, usize),
     offset_x: f32,
     offset_y: f32,
 
@@ -772,7 +774,9 @@ impl View for Scroll {
                 .display_list
                 .push(DrawCommand::PushClip { rect: viewport });
         }
+        let first = context.accessibility_count();
         content.paint(content_bounds, context);
+        self.state.inner.borrow_mut().child_nodes = (first, context.accessibility_count());
         if viewport != bounds {
             context.display_list.push(DrawCommand::PopClip);
         }
@@ -854,6 +858,25 @@ impl View for Scroll {
         } else {
             EventResult::Ignored
         };
+
+        if matches!(event, ViewEvent::KeyboardFocusRequested { .. })
+            && let Some((index, mut target)) = context.tab_target
+        {
+            let (first, end) = self.state.inner.borrow().child_nodes;
+            if (first..end).contains(&index) {
+                let dx = reveal_delta(viewport.origin.x, viewport.size.width, target.origin.x, target.size.width);
+                let dy = reveal_delta(viewport.origin.y, viewport.size.height, target.origin.y, target.size.height);
+                self.state.scroll_by(dx, dy);
+                let next = self.state.clamp_offset(self.axis, viewport.size, content_size);
+                if next != offset {
+                    // An enclosing scroll view must see the corrected position.
+                    target.origin.x += offset.x - next.x;
+                    target.origin.y += offset.y - next.y;
+                    context.tab_target = Some((index, target));
+                    context.request_redraw();
+                }
+            }
+        }
 
         if child_result.is_consumed() {
             return child_result;
@@ -1091,6 +1114,18 @@ fn finite_or(value: f32, fallback: f32) -> f32 {
         value.max(0.0)
     } else {
         fallback.max(0.0)
+    }
+}
+
+fn reveal_delta(start: f32, size: f32, origin: f32, extent: f32) -> f32 {
+    let leading = origin - start;
+    let trailing = leading + extent - size;
+    if leading < 0.0 && trailing > 0.0 {
+        0.0
+    } else if leading < 0.0 || extent >= size {
+        leading
+    } else {
+        trailing.max(0.0)
     }
 }
 
@@ -1450,6 +1485,46 @@ mod tests {
                 .content_viewport(bounds, theme.scrollbar),
             bounds
         );
+    }
+
+    #[test]
+    fn tab_reveals_only_the_scroll_view_containing_the_target() {
+        use crate::components::{HStack, VStack};
+        use crate::event::EventDispatcher;
+        use crate::platform::{KeyModifiers, PlatformEvent};
+
+        let left = ScrollState::new();
+        let right = ScrollState::new();
+        let column = |state| Scroll::new(state).content(
+            VStack::new().child(Button::new("Top"))
+                .child(FixedContent)
+                .child(Button::new("Bottom")),
+        );
+        let view = HStack::new().child(column(left.clone())).child(column(right.clone()));
+        let bounds = Rect::new(0., 0., 560., 140.);
+        let theme = Theme::DEFAULT;
+        let mut text = TextMeasurer::new();
+        let mut events = EventDispatcher::new();
+        events.dispatch(&view, bounds, &PlatformEvent::Focused(true),
+            &mut EventContext::new(&theme, &theme.typography, &mut text));
+        let mut tab = |modifiers| {
+            let mut list = crate::draw_command::DisplayList::new();
+            let mut nodes = Vec::new();
+            view.paint(bounds, &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+                .with_viewport_bounds(bounds)
+                .with_accessibility_nodes(&mut nodes));
+            events.set_accessibility_nodes(&nodes);
+            let mut cx = EventContext::new(&theme, &theme.typography, &mut text);
+            events.dispatch(&view, bounds, &PlatformEvent::KeyPressed { key: Key::Tab, modifiers }, &mut cx);
+            events.dispatch(&view, bounds, &PlatformEvent::KeyReleased { key: Key::Tab, modifiers }, &mut cx);
+        };
+        tab(KeyModifiers::default());
+        assert_eq!(left.offset_y(), 0.);
+        tab(KeyModifiers::default());
+        assert!(left.offset_y() > 160., "bottom button is outside the viewport");
+        assert_eq!(right.offset_y(), 0.);
+        tab(KeyModifiers::from_bits(KeyModifiers::SHIFT));
+        assert_eq!(left.offset_y(), 0.);
     }
 
     #[test]
