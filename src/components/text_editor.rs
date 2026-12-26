@@ -2457,7 +2457,18 @@ fn visual_line_ranges(
 }
 
 fn normalize_newlines(value: String) -> String {
-    value.replace("\r\n", "\n").replace('\r', "\n")
+    if !value.contains('\r') {
+        return value;
+    }
+    // CR and CRLF both shrink to a single LF. Avoid a second document-sized copy.
+    let mut normalized = String::with_capacity(value.len());
+    let mut parts = value.split('\r');
+    normalized.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        normalized.push('\n');
+        normalized.push_str(part.strip_prefix('\n').unwrap_or(part));
+    }
+    normalized
 }
 
 fn update_statistics(inner: &mut TextEditorInteractionInner) {
@@ -2801,6 +2812,10 @@ mod tests {
     #[test]
     fn normalizes_platform_newlines() {
         assert_eq!(normalize_newlines("a\r\nb\rc".into()), "a\nb\nc");
+        assert_eq!(normalize_newlines("\r\r\n日本語\r".into()), "\n\n日本語\n");
+        let lf = String::from("one\ntwo");
+        let original = lf.as_ptr();
+        assert_eq!(normalize_newlines(lf).as_ptr(), original);
     }
 
     #[test]
