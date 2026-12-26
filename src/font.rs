@@ -361,7 +361,9 @@ fn register_files(db: &mut fontdb::Database, catalogue: mochios_fonts::Catalogue
     }
 }
 pub(crate) fn ensure_requested_face(system: &mut FontSystem, family: &str) {
-    if matches!(family, "" | "sans-serif" | "monospace" | "serif" | DEFAULT_UI_FONT_FAMILY | DEFAULT_MONOSPACE_FONT_FAMILY)
+    if matches!(family, "" | "sans-serif" | "monospace" | "serif")
+        || family == DEFAULT_UI_FONT_FAMILY
+        || family == DEFAULT_MONOSPACE_FONT_FAMILY
         || system
             .db()
             .faces()

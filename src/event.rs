@@ -171,7 +171,6 @@ impl ViewEvent {
             }
 
             Self::ReconcileComponents { .. }
-            | Self::Touch { .. }
             | Self::PointerLeft
             | Self::ModifiersChanged { .. }
             | Self::KeyPressed { .. }
