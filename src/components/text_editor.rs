@@ -302,39 +302,44 @@ impl TextEditorInteractionState {
         }
 
         let mut inner = self.inner.borrow_mut();
-        let matches: Vec<Range<usize>> = inner
-            .value
-            .match_indices(query)
-            .map(|(start, value)| start..start + value.len())
-            .collect();
-        if matches.is_empty() {
+        let selected = selection_range(&inner);
+        let before = selected.as_ref().map_or(inner.cursor, |range| range.start);
+        let after = selected.as_ref().map_or(inner.cursor, |range| range.end);
+        // Count in one pass, keeping only the next hit and the wrap target.
+        let mut total = 0;
+        let mut wrap = None;
+        let mut next = None;
+        for (start, value) in inner.value.match_indices(query) {
+            total += 1;
+            let end = start + value.len();
+            let hit = (total, start, end);
+            if backwards || wrap.is_none() {
+                wrap = Some(hit);
+            }
+            if !from_start && ((backwards && end <= before)
+                || (!backwards && start >= after && next.is_none()))
+            {
+                next = Some(hit);
+            }
+        }
+        let Some((index, start, end)) = next.or(wrap) else {
             inner.selection_anchor = None;
             return None;
-        }
-
-        let selected = selection_range(&inner);
-        let index = if from_start {
-            if backwards { matches.len() - 1 } else { 0 }
-        } else if backwards {
-            let before = selected.as_ref().map_or(inner.cursor, |range| range.start);
-            matches
-                .iter()
-                .rposition(|range| range.end <= before)
-                .unwrap_or(matches.len() - 1)
-        } else {
-            let after = selected.as_ref().map_or(inner.cursor, |range| range.end);
-            matches
-                .iter()
-                .position(|range| range.start >= after)
-                .unwrap_or(0)
         };
-        let range = matches[index].clone();
-        inner.selection_anchor = Some(range.start);
-        inner.cursor = range.end;
+        inner.selection_anchor = Some(start);
+        inner.cursor = end;
         inner.selecting = false;
         inner.reveal_caret = true;
         inner.caret_blink_origin = Some(Instant::now());
-        Some((index + 1, matches.len()))
+        Some((index, total))
+    }
+
+    /// Counts non-overlapping hits without moving the caret or selecting text.
+    pub fn match_count(&self, query: &str) -> usize {
+        if query.is_empty() {
+            return 0;
+        }
+        self.inner.borrow().value.matches(query).count()
     }
 
     pub fn perform_undo(&self) -> bool {
@@ -2820,6 +2825,19 @@ mod tests {
         assert_eq!(state.statistics(), (2, 7));
         assert!(state.edit(|inner| TextEditor::replace_selection(inner, "!")));
         assert_eq!(state.statistics(), (2, 8));
+    }
+
+    #[test]
+    fn backwards_search_wraps_and_count_preserves_selection() {
+        let state = TextEditorInteractionState::new();
+        state.set_value("春春と春");
+        assert_eq!(state.find_match("春", true, true), Some((3, 3)));
+        assert_eq!(state.find_match("春", true, false), Some((2, 3)));
+        assert_eq!(state.match_count("春"), 3);
+        assert_eq!(state.match_count(""), 0);
+        assert_eq!(state.selection(), 3..6);
+        assert_eq!(state.find_match("春", true, false), Some((1, 3)));
+        assert_eq!(state.find_match("春", true, false), Some((3, 3)));
     }
 
     #[test]
