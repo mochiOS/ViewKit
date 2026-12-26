@@ -2,6 +2,7 @@ use super::renderer::valid_scale_factor;
 use super::*;
 use crate::geometry::Point;
 use crate::gpu_clip::{ClipRegion, ClipShape, ClipVertex, clip_polygon, premultiplied_color};
+use std::collections::HashSet;
 use cosmic_text::{CacheKey, SwashContent, SwashImage};
 
 #[cfg(target_os = "linux")]
@@ -82,6 +83,7 @@ pub(crate) struct GpuSceneRenderer {
     atlas_dirty_rows: Option<(u32, u32)>,
     clips: Vec<ClipRegion>,
     glyph_atlas_cache: HashMap<GlyphAtlasKey, GlyphAtlasEntry>,
+    empty_glyphs: HashSet<CacheKey>,
     #[cfg(not(target_os = "linux"))]
     image_raster_cache: Vec<ImageRasterCacheEntry>,
     svg_raster_cache: Vec<SvgRasterCacheEntry>,
@@ -106,6 +108,7 @@ impl GpuSceneRenderer {
             atlas_dirty_rows: None,
             clips: Vec::new(),
             glyph_atlas_cache: HashMap::new(),
+            empty_glyphs: HashSet::new(),
             #[cfg(not(target_os = "linux"))]
             image_raster_cache: Vec::new(),
             svg_raster_cache: Vec::new(),
@@ -320,6 +323,7 @@ impl GpuSceneRenderer {
         self.atlas_row_height = 1;
         self.atlas_dirty_rows = None;
         self.glyph_atlas_cache.clear();
+        self.empty_glyphs.clear();
         #[cfg(not(target_os = "linux"))]
         self.image_raster_cache.clear();
         self.svg_raster_cache.clear();
@@ -1148,17 +1152,22 @@ impl GpuSceneRenderer {
             let entry = if let Some(entry) = self.glyph_atlas_cache.get(&atlas_key) {
                 *entry
             } else {
-                let Some(image) = swash_cache.get_image(font_system, glyph.cache_key).as_ref()
-                else {
-                    continue;
-                };
-                // Whitespace and other non-marking glyphs legitimately have
-                // no bitmap. They still participate in shaping, but there is
-                // nothing to upload or draw for them.
-                if image.placement.width == 0 || image.placement.height == 0 {
+                // Atlas entries already own the pixels. Avoid retaining another
+                // bitmap for every distinct glyph seen throughout the session.
+                if self.empty_glyphs.contains(&glyph.cache_key) {
                     continue;
                 }
-                let atlas = self.pack_glyph(image, text_color)?;
+                let Some(image) = swash_cache.get_image_uncached(font_system, glyph.cache_key)
+                    .filter(|image| image.placement.width > 0 && image.placement.height > 0)
+                else {
+                    // Non-marking glyphs consume no atlas space, so bound them independently.
+                    if self.empty_glyphs.len() >= 256 {
+                        self.empty_glyphs.clear();
+                    }
+                    self.empty_glyphs.insert(glyph.cache_key);
+                    continue;
+                };
+                let atlas = self.pack_glyph(&image, text_color)?;
                 let entry = GlyphAtlasEntry {
                     atlas,
                     left: image.placement.left,

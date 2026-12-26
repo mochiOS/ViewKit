@@ -136,6 +136,50 @@ mod tests {
     use crate::geometry::Size;
 
     #[test]
+    fn scrolling_text_keeps_glyph_pixels_only_in_the_atlas() {
+        let viewport = Viewport::new(Size::new(1600., 96.), 1600, 96, 1.);
+        let mut renderer = GpuSceneRenderer::new();
+        let mut fonts = crate::font::create_font_system();
+        let mut swash = SwashCache::new();
+        let mut layouts = HashMap::new();
+        let mut bytes = Vec::new();
+        for start in (0x4e00..0x5200).step_by(32) {
+            let mut list = DisplayList::new();
+            list.push(DrawCommand::DrawText {
+                command: TextCommand {
+                    text: (start..start + 32).filter_map(char::from_u32).collect(),
+                    bounds: viewport.logical_bounds(),
+                    cache_layout: false,
+                    font_family: "sans-serif".into(),
+                    font_size: 40.,
+                    line_height: 52.,
+                    weight: 400,
+                    alignment: crate::typography::TextAlignment::Start,
+                    color: Color::BLACK,
+                },
+            });
+            let mut previous = Vec::new();
+            for redraw in [false, true] {
+                renderer.render(
+                    viewport, viewport.logical_bounds(), &list, &mut fonts,
+                    &mut swash, &mut layouts, false, &mut bytes,
+                ).unwrap();
+                let scene = decode_scene(&bytes).unwrap();
+                assert!(!scene.vertices.is_empty());
+                if redraw {
+                    assert_eq!(scene.vertices, previous.as_slice());
+                    assert_eq!(scene.atlas_data_height, 0);
+                } else {
+                    previous.extend_from_slice(scene.vertices);
+                }
+            }
+        }
+        let retained: usize = swash.image_cache.values().flatten()
+            .map(|image| image.data.len()).sum();
+        assert_eq!(retained, 0);
+    }
+
+    #[test]
     fn a_crowded_desktop_above_64k_vertices_uses_the_host_budget() {
         let viewport = Viewport::new(crate::geometry::Size::new(1920., 1031.), 1920, 1031, 1.0);
         let mut list = DisplayList::new();
