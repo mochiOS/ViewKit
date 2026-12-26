@@ -60,7 +60,7 @@ struct TextEditorInteractionInner {
     tail_attached: bool,
     vertical_scroll_drag: Option<f32>,
     horizontal_scroll_drag: Option<f32>,
-    cached_layout_value: String,
+    cached_layout_revision: Option<u64>,
     cached_layout_monospaced: bool,
     cached_layout_line_height: f32,
     cached_layout_wrap_width: Option<f32>,
@@ -98,7 +98,7 @@ impl Default for TextEditorInteractionInner {
             tail_attached: true,
             vertical_scroll_drag: None,
             horizontal_scroll_drag: None,
-            cached_layout_value: String::new(),
+            cached_layout_revision: None,
             cached_layout_monospaced: false,
             cached_layout_line_height: 0.0,
             cached_layout_wrap_width: None,
@@ -376,6 +376,16 @@ impl TextEditorInteractionState {
         }
     }
 
+    // Undo and redo replace the entire buffer. Move the outgoing text
+    // to the other stack instead of allocating another document copy.
+    fn take_snapshot(inner: &mut TextEditorInteractionInner) -> EditorSnapshot {
+        EditorSnapshot {
+            value: std::mem::take(&mut inner.value),
+            cursor: inner.cursor,
+            selection_anchor: inner.selection_anchor,
+        }
+    }
+
     fn restore(inner: &mut TextEditorInteractionInner, snapshot: EditorSnapshot) {
         inner.value = snapshot.value;
         inner.input_method = InputMethodState::default();
@@ -394,7 +404,7 @@ impl TextEditorInteractionState {
         let Some(snapshot) = inner.undo.pop() else {
             return false;
         };
-        let current = Self::snapshot(&inner);
+        let current = Self::take_snapshot(&mut inner);
         inner.redo.push(current);
         Self::restore(&mut inner, snapshot);
         true
@@ -405,7 +415,7 @@ impl TextEditorInteractionState {
         let Some(snapshot) = inner.redo.pop() else {
             return false;
         };
-        let current = Self::snapshot(&inner);
+        let current = Self::take_snapshot(&mut inner);
         inner.undo.push(current);
         Self::restore(&mut inner, snapshot);
         true
@@ -861,7 +871,7 @@ impl TextEditor {
     ) -> std::borrow::Cow<'a, [Range<usize>]> {
         // Key events may arrive after replacement but before the next paint.
         if !inner.cached_line_ranges.is_empty()
-            && inner.cached_layout_value == inner.value
+            && inner.cached_layout_revision == Some(inner.revision)
             && inner.cached_layout_wrap_width.is_some() == self.line_wrap
         {
             std::borrow::Cow::Borrowed(&inner.cached_line_ranges)
@@ -2373,7 +2383,7 @@ fn refresh_line_width_cache(
     mut measure: impl FnMut(String) -> f32,
 ) {
     let wrap_width = wrap_width.filter(|width| width.is_finite() && *width > 0.0);
-    if inner.cached_layout_value == inner.value
+    if inner.cached_layout_revision == Some(inner.revision)
         && inner.cached_layout_monospaced == monospaced
         && inner.cached_layout_line_height == line_height
         && inner.cached_layout_wrap_width == wrap_width
@@ -2391,7 +2401,7 @@ fn refresh_line_width_cache(
         .collect();
     inner.cached_max_width = inner.cached_line_widths.iter().copied().fold(0., f32::max);
     inner.cached_line_ranges = ranges;
-    inner.cached_layout_value.clone_from(value);
+    inner.cached_layout_revision = Some(inner.revision);
     inner.cached_layout_monospaced = monospaced;
     inner.cached_layout_line_height = line_height;
     inner.cached_layout_wrap_width = wrap_width;
@@ -2797,6 +2807,30 @@ mod tests {
             .map(|range| &"日本語文"[range.clone()])
             .collect();
         assert_eq!(lines, ["日本", "語文"]);
+    }
+
+    #[test]
+    fn layout_tracks_same_length_edits_and_history_without_copying_text() {
+        let state = TextEditorInteractionState::new();
+        let check = |expected: &[Range<usize>]| {
+            let mut inner = state.inner.borrow_mut();
+            refresh_line_width_cache(&mut inner, false, 16., None, |s| s.len() as f32);
+            assert_eq!(inner.cached_line_ranges, expected);
+            refresh_line_width_cache(&mut inner, false, 16., None, |_| panic!("cache miss"));
+        };
+        state.set_value("a\nb");
+        check(&[0..1, 2..3]);
+        state.set_selection(1..2);
+        assert!(state.edit(|inner| TextEditor::replace_selection(inner, "x")));
+        check(&[0..3]);
+        let address = state.with_value(str::as_ptr);
+        assert!(state.undo());
+        check(&[0..1, 2..3]);
+        assert!(state.redo());
+        check(&[0..3]);
+        assert_eq!(state.with_value(str::as_ptr), address);
+        state.synchronize_value("ab\n");
+        check(&[0..2, 3..3]);
     }
 
     #[test]
