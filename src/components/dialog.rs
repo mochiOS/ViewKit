@@ -15,7 +15,7 @@ pub struct Dialog<Content = EmptyView> {
     content: Content,
     accessibility_label: Option<String>,
     focus_scope: bool,
-    draw_surface: bool,
+    use_window_surface: bool,
     on_dismiss: Option<Rc<RefCell<Box<dyn FnMut()>>>>,
 }
 
@@ -25,7 +25,7 @@ impl Dialog<EmptyView> {
             content: EmptyView,
             accessibility_label: None,
             focus_scope: true,
-            draw_surface: true,
+            use_window_surface: false,
             on_dismiss: None,
         }
     }
@@ -43,7 +43,7 @@ impl<Content> Dialog<Content> {
             content,
             accessibility_label: self.accessibility_label,
             focus_scope: self.focus_scope,
-            draw_surface: self.draw_surface,
+            use_window_surface: self.use_window_surface,
             on_dismiss: self.on_dismiss,
         }
     }
@@ -56,7 +56,7 @@ impl<Content> Dialog<Content> {
     /// Use the host window's surface while retaining dialog padding,
     /// focus, accessibility and dismissal behavior.
     pub fn in_window(mut self) -> Self {
-        self.draw_surface = false;
+        self.use_window_surface = true;
         self
     }
 
@@ -92,7 +92,7 @@ impl<Content: View> View for Dialog<Content> {
         node.label = self.accessibility_label.clone();
         node.focus_scope = self.focus_scope;
         context.record_accessibility(node);
-        if self.draw_surface {
+        if !self.use_window_surface && !context.is_window_content(bounds) {
             Rectangle::new()
                 .color(RectangleColor::Custom(context.theme.dialog.background))
                 .radius(context.theme.dialog.radius)
@@ -163,15 +163,35 @@ mod tests {
             let mut text = TextMeasurer::new();
             let mut list = DisplayList::new();
             let bounds = Rect::new(0.0, 0.0, 420.0, 216.0);
-            Dialog::new().in_window().content(EmptyView).paint(
-                bounds,
-                &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text),
-            );
+            let mut context = PaintContext::new(&mut list, &theme, &theme.typography, &mut text);
+            context.paint_window_content(bounds, &Dialog::new());
             assert!(matches!(
                 list.commands(),
                 [DrawCommand::PushClip { rect }, DrawCommand::PopClip] if *rect == bounds
             ));
         }
+    }
+
+    #[test]
+    fn overlay_keeps_surface_even_when_it_fills_the_window() {
+        struct Page;
+        impl View for Page {
+            fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
+                assert!(context.is_window_content(bounds));
+                assert!(!context.is_window_content(inset_rect(bounds, 8.0)));
+                Rectangle::new().paint(bounds, context);
+                let start = context.display_list.commands().len();
+                Dialog::new().paint(bounds, context);
+                assert!(context.display_list.commands().len() > start + 2);
+            }
+        }
+        let theme = Theme::LIGHT;
+        let mut text = TextMeasurer::new();
+        let mut list = crate::draw_command::DisplayList::new();
+        let mut context = PaintContext::new(&mut list, &theme, &theme.typography, &mut text);
+        let bounds = Rect::new(0.0, 0.0, 420.0, 216.0);
+        context.paint_window_content(bounds, &Page);
+        assert!(!context.is_window_content(bounds));
     }
 
     #[test]

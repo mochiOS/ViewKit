@@ -1182,13 +1182,13 @@ where
         context.set_pane_container(Some(viewport_bounds));
 
         if let Some(alert) = state.alert.as_ref() {
-            alert.view.paint(viewport_bounds, &mut context);
+            context.paint_window_content(viewport_bounds, alert.view.as_ref());
         } else {
             let root = state
                 .root
                 .as_ref()
                 .expect("root view must exist after ensure_root");
-            root.paint(viewport_bounds, &mut context);
+            context.paint_window_content(viewport_bounds, root);
         }
         state.event_dispatcher.candidate_panel = context.finish_candidates();
         if state.alert.is_none() && let Some(menu) = &state.fallback_context_menu {

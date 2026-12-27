@@ -74,6 +74,7 @@ pub struct PaintContext<'a> {
     command_statuses: Option<&'a mut Vec<CommandStatus>>,
     candidate_overlay: Option<(std::ops::Range<usize>, CandidatePanel)>,
     viewport_bounds: Option<Rect>,
+    window_content: Option<(Rect, usize)>,
     scale_factor: f64,
     inherited_corner_radii: Vec<f32>,
     list_row_edges: Option<(bool, bool)>,
@@ -160,6 +161,7 @@ impl<'a> PaintContext<'a> {
             command_statuses: None,
             candidate_overlay: None,
             viewport_bounds: None,
+            window_content: None,
             scale_factor: 1.0,
             inherited_corner_radii: Vec::new(),
             list_row_edges: None,
@@ -168,6 +170,25 @@ impl<'a> PaintContext<'a> {
             pane_container: None,
             window_active: true,
         }
+    }
+
+    /// Paint the client area of a native or shell-managed window. Nested
+    /// windows restore their parent's scope before painting the next sibling.
+    pub fn paint_window_content(&mut self, bounds: Rect, content: &dyn View) {
+        let start = self.display_list.commands().len();
+        let previous = self.window_content.replace((bounds, start));
+        content.paint(bounds, self);
+        self.window_content = previous;
+    }
+
+    pub(crate) fn is_window_content(&self, bounds: Rect) -> bool {
+        // A modal can also fill a small window. Keep its surface if the
+        // underlying page has already been painted.
+        let Some((client, start)) = self.window_content else { return false };
+        client == bounds && self.display_list.commands()[start..].iter().all(|command| {
+            use crate::draw_command::DrawCommand::*;
+            matches!(command, PushClip { .. } | PushRoundedClip { .. } | PushRoundedCornersClip { .. } | PopClip)
+        })
     }
 
     /// Supplies window activation independently of keyboard/control focus.
