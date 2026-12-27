@@ -295,6 +295,21 @@ impl RuntimeDialogAction {
     }
 }
 
+fn alert_size(theme: &Theme, scale: f32, message: &str, width: f32) -> crate::geometry::Size {
+    use crate::view::{Constraints, MeasureContext};
+    use crate::geometry::Size;
+    let mut measurer = TextMeasurer::new();
+    measurer.set_font_scale(scale);
+    let padding = theme.dialog.padding * 2.0;
+    let available = width - padding - 42.0 - theme.spacing.large;
+    let text = Text::body(message.to_owned()).measure(
+        Constraints::loose(Size::new(available, 300.0)),
+        &mut MeasureContext { theme, typography: &theme.typography, text_measurer: &mut measurer },
+    );
+    let body = (text.height + theme.spacing.small).max(42.0);
+    Size::new(width, (body + padding + theme.spacing.medium + theme.controls.touch_height).ceil())
+}
+
 fn runtime_alert_view(
     title: &str,
     message: &str,
@@ -325,12 +340,7 @@ fn runtime_alert_view(
     );
 
     let text_column = VStack::new()
-        .gap(StackGap::ExtraSmall)
         .alignment(StackAlignment::Stretch)
-        .child(Text::styled(
-            title.to_owned(),
-            crate::typography::TextRole::TitleSmall,
-        ))
         .child(Text::body(message.to_owned()));
 
     let content = VStack::new()
@@ -532,6 +542,20 @@ where
         self.theme = self.appearance.resolve_theme(self.app.theme());
         Theme::set_current(self.theme);
         if self.windows[&id].alert.is_some() {
+            if self.windows[&id].decoration_config.is_none() {
+                let config = crate::decoration::DecorationConfig {
+                    mode: crate::decoration::DecorationMode::System,
+                    height: crate::decoration::metrics::TITLE_BAR_HEIGHT as f32,
+                    background: self.theme.shell.title_bar_background,
+                    separator: true,
+                    resizable: false,
+                };
+                if let Ok(layout) = window.configure_decoration(config) {
+                    let state = self.windows.get_mut(&id).unwrap();
+                    state.decoration_config = Some((config, 1.0, false));
+                    state.decoration_layout = layout;
+                }
+            }
             return;
         }
         let options = self.app.window_for(id);
@@ -799,7 +823,8 @@ where
                     message,
                     on_dismiss,
                 } => {
-                    let window_title = title.clone();
+                    let size = alert_size(&self.theme, self.appearance.font_scale(), &message, 520.0);
+                    let window_title = title.to_owned();
                     self.windows.insert(
                         id,
                         WindowRuntime::new_alert(title, message, on_dismiss, &self.appearance),
@@ -809,7 +834,7 @@ where
                             id,
                             config: WindowConfig {
                                 title: window_title,
-                                size: crate::geometry::Size::new(520.0, 190.0),
+                                size,
                                 resizable: false,
                                 fullscreen: false,
                                 secure_overlay: false,
@@ -823,7 +848,8 @@ where
                     message,
                     actions,
                 } => {
-                    let window_title = title.clone();
+                    let size = alert_size(&self.theme, self.appearance.font_scale(), &message, 560.0);
+                    let window_title = title.to_owned();
                     self.windows.insert(
                         id,
                         WindowRuntime::new_confirmation(
@@ -838,7 +864,7 @@ where
                             id,
                             config: WindowConfig {
                                 title: window_title,
-                                size: crate::geometry::Size::new(560.0, 220.0),
+                                size,
                                 resizable: false,
                                 fullscreen: false,
                                 secure_overlay: false,
@@ -2331,6 +2357,13 @@ mod tests {
     }
 
     #[test]
+    fn alert_height_tracks_body_and_limits_long_messages() {
+        let short = alert_size(&Theme::LIGHT, 1.0, "Save?", 560.0);
+        let long = alert_size(&Theme::LIGHT, 1.0, &"Save? ".repeat(300), 560.0);
+        assert!(short.height < 180.0 && short.height < long.height && long.height < 420.0);
+    }
+
+    #[test]
     fn long_document_confirmation_scrolls_without_moving_actions() {
         use crate::accessibility::AccessibilityRole;
 
@@ -2341,7 +2374,7 @@ mod tests {
         });
         let message = format!(
             "「{}」の変更は、保存しないと失われます。",
-            "設計とアクセシビリティの検証".repeat(12)
+            "設計とアクセシビリティの検証".repeat(32)
         );
         for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
             for (width, scale) in [(560.0, 1.0), (560.0, 24.0 / 13.0), (420.0, 24.0 / 13.0)] {
