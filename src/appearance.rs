@@ -392,3 +392,34 @@ fn accessibility_adjustments_apply_to_custom_and_default_themes() {
     }
     assert_eq!(AppearanceSettings::default().theme().controls.height, 24.);
 }
+
+#[cfg(test)]
+#[test]
+fn accessibility_presets_survive_settings_decode_in_both_themes() {
+    for (preset, emphasis, touch) in [
+        (AccessibilityPreset::STANDARD, false, false),
+        (AccessibilityPreset::VISIBILITY, true, false),
+        (AccessibilityPreset::INTERACTION, true, true),
+    ] {
+        let settings = AppearanceSettings::parse(&format!(
+            "ui_scale={}\nfont_size={}\nhigh_contrast={}\nshow_button_boundaries={}\nlarge_targets={}\n",
+            preset.ui_scale, preset.font_size, preset.emphasize_controls,
+            preset.emphasize_controls, preset.simplify_interaction,
+        ));
+        assert_eq!(settings.ui_scale(), f64::from(preset.ui_scale));
+        assert_eq!(settings.font_scale(), preset.font_size / DEFAULT_FONT_SIZE);
+        for base in [Theme::LIGHT, Theme::DARK] {
+            let theme = settings.resolve_theme(Some(base));
+            assert_eq!(theme.show_button_boundaries, emphasis);
+            if emphasis {
+                assert_eq!(theme.colors.text_secondary, theme.colors.text_primary);
+            }
+            if touch {
+                assert!(theme.controls.height >= base.controls.touch_height);
+                assert!(theme.button.height >= base.controls.touch_height);
+            } else {
+                assert_eq!(theme.controls.height, base.controls.height);
+            }
+        }
+    }
+}

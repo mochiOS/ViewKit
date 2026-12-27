@@ -136,3 +136,44 @@ fn toolbar_buttons_keep_compact_symbols_and_quiet_resting_surfaces() {
         DrawCommand::FillRoundedRect { color, .. } if color.alpha != 0
     )));
 }
+
+#[test]
+fn selection_controls_commit_once_and_ignore_disabled_clicks() {
+    use crate::event::{EventContext, ViewEvent};
+    use crate::geometry::Point;
+    use crate::platform::PointerButton;
+
+    fn click(control: &mut impl View, theme: &Theme) {
+        let mut text = TextMeasurer::new();
+        let mut context = EventContext::new(theme, &theme.typography, &mut text);
+        let bounds = Rect::new(0.0, 0.0, 160.0, 32.0);
+        let position = Point::new(10.0, 15.0);
+        let button = PointerButton::Primary;
+        for event in [
+            ViewEvent::PointerPressed { position, button },
+            ViewEvent::PointerReleased { position, button },
+        ] {
+            control.handle_event(bounds, &event, &mut context);
+        }
+    }
+
+    for theme in [Theme::LIGHT, Theme::DARK] {
+        let checked = State::new(false);
+        let mut checkbox = Checkbox::new(checked.binding());
+        click(&mut checkbox, &theme);
+        assert!(checked.get());
+        click(&mut checkbox, &theme);
+        assert!(!checked.get());
+        click(&mut checkbox.enabled(false), &theme);
+        assert!(!checked.get());
+
+        let selected = State::new(0usize);
+        let mut radio = RadioButton::new(selected.binding(), 1);
+        click(&mut radio, &theme);
+        assert_eq!(selected.get(), 1);
+        click(&mut radio, &theme);
+        assert_eq!(selected.get(), 1);
+        click(&mut RadioButton::new(selected.binding(), 0).enabled(false), &theme);
+        assert_eq!(selected.get(), 1);
+    }
+}
