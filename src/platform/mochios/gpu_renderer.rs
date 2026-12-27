@@ -312,6 +312,11 @@ impl GpuSceneRenderer {
         Ok(())
     }
 
+    pub(crate) fn trim_idle_cache(&mut self) {
+        self.clear_atlas_cache();
+        self.atlas.shrink_to_fit();
+    }
+
     pub(crate) fn invalidate_fonts(&mut self) {
         self.clear_atlas_cache();
     }

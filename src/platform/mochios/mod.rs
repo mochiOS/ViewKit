@@ -613,6 +613,8 @@ where
             self.config.clone(),
         )?;
         let mut windows = vec![state];
+        let mut pressure_check = Instant::now();
+        let mut constrained = false;
 
         let mut display_list = DisplayList::new();
         let mut first_frame_presented = false;
@@ -679,6 +681,24 @@ where
                     )?;
                 }
                 handled_work = true;
+            }
+
+            if pressure_check.elapsed().as_secs() >= 1 {
+                pressure_check = Instant::now();
+                if let Some(free) = syscall::memory::available_mib() {
+                    // Drop only rebuildable data once per crossing. Redrawing
+                    // immediately would reallocate every hidden window's atlas.
+                    if free < 96 && !constrained {
+                        constrained = true;
+                        self.swash_cache = GlyphCache::default();
+                        self.text_layout_cache.clear();
+                        for state in &mut windows {
+                            state.gpu_renderer.trim_idle_cache();
+                        }
+                    } else if free >= 160 {
+                        constrained = false;
+                    }
+                }
             }
 
             if self.font_watcher.revision_changed() {
