@@ -523,7 +523,9 @@ fn draw_image_command(
         return Ok(());
     }
 
-    let prepared = if command.sampling == ImageSampling::Bicubic {
+    let prepared = if command.sampling == ImageSampling::Bicubic
+        && crate::image_sampling::software_resize_fits(command.image.width(), destination_height.ceil() as u32)
+    {
         crate::image_sampling::prepare(
             &command.image,
             destination_width.ceil() as u32,

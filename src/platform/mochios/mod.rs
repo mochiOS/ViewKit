@@ -528,6 +528,10 @@ where
             bind_protected(compositor, surface.token(), binding)?;
         }
         if role == ROLE_TOPLEVEL {
+            if protected.is_none() {
+                let _ = simple_token_request(compositor,
+                    mochios_viewkit_gpu_protocol::window_management::DISPATCH_READY, surface.token());
+            }
             window
                 .set_compositor_title(&config.title)
                 .map_err(|error| error.at("window title configuration"))?;
@@ -1044,6 +1048,16 @@ where
         mut handles: ReceivedHandles,
         windows: &mut [MochiWindowState],
     ) -> Result<(), MochiOsBackendError> {
+        use mochios_viewkit_gpu_protocol::window_management as wm;
+        if len == 32 && event[..4] == wm::EVENT_DISPATCH.to_le_bytes() {
+            if sender == compositor && sender != 0 {
+                let token = u64::from_le_bytes(event[4..12].try_into().unwrap());
+                if windows.iter().any(|w| w.surface.token() == token) {
+                    let _ = simple_token_request(compositor, wm::DISPATCH_READY, token);
+                }
+            }
+            return Ok(());
+        }
         let message_len = len.min(event.len());
         // Drop attached owners normally, before any platform callback sees a
         // forged window event. Numeric surface tokens do not prove a sender.

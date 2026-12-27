@@ -13,6 +13,14 @@ struct Entry {
 }
 static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 
+#[cfg(any(target_os = "mochios", test))]
+/// The software renderer can sample directly without an RGBA32F
+/// intermediate (source width by destination height) or pinning the source.
+/// GPU atlas uploads still require prepared pixels.
+pub(crate) fn software_resize_fits(source_width: u32, height: u32) -> bool {
+    u64::from(source_width) * u64::from(height) <= (BUDGET / 2 / 16) as u64
+}
+
 /// Resamples once for a physical destination size. Returns `None` rather than
 /// allocating an unbounded intermediate; callers retain a direct sampling path.
 pub(crate) fn prepare(
@@ -125,6 +133,13 @@ pub(crate) fn bicubic(source: &[u8], width: usize, height: usize, x: f32, y: f32
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn software_resize_bounds_scratch_even_for_narrow_outputs() {
+        assert!(software_resize_fits(1280, 800));
+        assert!(!software_resize_fits(3840, 800));
+        assert!(!software_resize_fits(u32::MAX, u32::MAX));
+    }
+
     #[test]
     fn cubic_is_distinct_and_keeps_transparency_premultiplied() {
         let source = ImageData::from_rgba8(
