@@ -15,6 +15,7 @@ pub struct Dialog<Content = EmptyView> {
     content: Content,
     accessibility_label: Option<String>,
     focus_scope: bool,
+    draw_surface: bool,
     on_dismiss: Option<Rc<RefCell<Box<dyn FnMut()>>>>,
 }
 
@@ -24,6 +25,7 @@ impl Dialog<EmptyView> {
             content: EmptyView,
             accessibility_label: None,
             focus_scope: true,
+            draw_surface: true,
             on_dismiss: None,
         }
     }
@@ -41,12 +43,20 @@ impl<Content> Dialog<Content> {
             content,
             accessibility_label: self.accessibility_label,
             focus_scope: self.focus_scope,
+            draw_surface: self.draw_surface,
             on_dismiss: self.on_dismiss,
         }
     }
 
     pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Use the host window's surface while retaining dialog padding,
+    /// focus, accessibility and dismissal behavior.
+    pub fn in_window(mut self) -> Self {
+        self.draw_surface = false;
         self
     }
 
@@ -82,15 +92,17 @@ impl<Content: View> View for Dialog<Content> {
         node.label = self.accessibility_label.clone();
         node.focus_scope = self.focus_scope;
         context.record_accessibility(node);
-        Rectangle::new()
-            .color(RectangleColor::Custom(context.theme.dialog.background))
-            .radius(context.theme.dialog.radius)
-            .shadow(context.theme.dialog.shadow)
-            .border(BorderStyle::custom(
-                context.theme.dialog.border,
-                context.theme.dialog.stroke_width,
-            ))
-            .paint(bounds, context);
+        if self.draw_surface {
+            Rectangle::new()
+                .color(RectangleColor::Custom(context.theme.dialog.background))
+                .radius(context.theme.dialog.radius)
+                .shadow(context.theme.dialog.shadow)
+                .border(BorderStyle::custom(
+                    context.theme.dialog.border,
+                    context.theme.dialog.stroke_width,
+                ))
+                .paint(bounds, context);
+        }
         context
             .display_list
             .push(DrawCommand::PushClip { rect: bounds });
@@ -143,6 +155,24 @@ mod tests {
     use super::*;
     use crate::theme::Theme;
     use crate::typography::{TextMeasurer, Typography};
+
+    #[test]
+    fn window_hosted_dialog_only_clips_its_content() {
+        use crate::draw_command::DisplayList;
+        for theme in [Theme::LIGHT, Theme::DARK] {
+            let mut text = TextMeasurer::new();
+            let mut list = DisplayList::new();
+            let bounds = Rect::new(0.0, 0.0, 420.0, 216.0);
+            Dialog::new().in_window().content(EmptyView).paint(
+                bounds,
+                &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text),
+            );
+            assert!(matches!(
+                list.commands(),
+                [DrawCommand::PushClip { rect }, DrawCommand::PopClip] if *rect == bounds
+            ));
+        }
+    }
 
     #[test]
     fn empty_dialog_uses_foundation_size() {
