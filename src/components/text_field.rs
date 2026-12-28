@@ -83,6 +83,11 @@ impl TextFieldInteractionState {
         Self::default()
     }
 
+    /// Stable focus target for returning to this field after a modal closes.
+    pub fn identity(&self) -> crate::accessibility::AccessibilityIdentity {
+        self.identity
+    }
+
     pub fn is_hovered(&self) -> bool {
         self.inner.borrow().hovered
     }
