@@ -1,10 +1,12 @@
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
+use crate::image::ImageData;
+use crate::theme::CornerRadius;
 use crate::geometry::{Rect, Size};
 use crate::theme::Color;
 use crate::typography::{TextAlignment, TextRole};
 use crate::view::{Constraints, MeasureContext, PaintContext, View};
 
-use super::{Ellipse, EllipseColor, Text};
+use super::{Ellipse, EllipseColor, Image, Text};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AvatarSize {
@@ -32,6 +34,7 @@ impl AvatarSize {
 
 pub struct Avatar {
     initials: String,
+    photo: Option<ImageData>,
     size: AvatarSize,
     background: Option<Color>,
     foreground: Option<Color>,
@@ -42,11 +45,18 @@ impl Avatar {
     pub fn new(initials: impl Into<String>) -> Self {
         Self {
             initials: initials.into(),
+            photo: None,
             size: AvatarSize::Medium,
             background: None,
             foreground: None,
             accessibility_label: None,
         }
+    }
+
+    /// Display a square profile thumbnail, falling back to initials when absent.
+    pub fn photo(mut self, photo: Option<ImageData>) -> Self {
+        self.photo = photo;
+        self
     }
 
     pub fn size(mut self, size: AvatarSize) -> Self {
@@ -93,6 +103,13 @@ impl View for Avatar {
                 self.background.unwrap_or(context.theme.avatar.background),
             ))
             .paint(bounds, context);
+
+        if let Some(photo) = &self.photo {
+            Image::new(photo.clone())
+                .radius(CornerRadius::Full)
+                .paint(bounds, context);
+            return;
+        }
 
         let line_height = context
             .typography
