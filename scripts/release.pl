@@ -70,9 +70,10 @@ require_file($shared_library);
 
 my $stage = tempdir('viewkit-release-XXXXXX', TMPDIR => 1, CLEANUP => 1);
 stage_tree(File::Spec->catdir($root, 'lib'), File::Spec->catdir($stage, 'lib'));
-stage_file(File::Spec->catfile($root, 'license'), File::Spec->catfile($stage, 'LICENSE'));
-stage_file(File::Spec->catfile($root, 'readme.md'), File::Spec->catfile($stage, 'README.md'));
+stage_file(File::Spec->catfile($root, 'license'), File::Spec->catfile($stage, 'license'));
+stage_file(File::Spec->catfile($root, 'readme.md'), File::Spec->catfile($stage, 'readme.md'));
 stage_file($shared_library, File::Spec->catfile($stage, 'libviewkit.so'));
+stage_tree(File::Spec->catdir($root, 'docs'), File::Spec->catdir($stage, 'docs'));
 
 my $output_directory = File::Spec->catdir($root, 'target', 'release');
 make_path($output_directory);
@@ -83,7 +84,7 @@ run(
     'tar', '--sort=name', '--mtime=@' . source_date_epoch(),
     '--owner=0', '--group=0', '--numeric-owner',
     '-C', $stage, '-cf', $tar,
-    qw(LICENSE README.md lib libviewkit.so),
+    qw(license readme.md docs lib libviewkit.so),
 );
 run('zstd', '-q', '-19', '-f', $tar, '-o', $archive);
 write_checksum($archive, File::Spec->catfile($output_directory, 'SHA256SUMS'));
