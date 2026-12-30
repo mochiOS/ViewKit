@@ -722,6 +722,7 @@ pub struct EventDispatcher {
 
 #[derive(Clone, Debug)]
 struct FocusScopeState {
+    identity: Option<AccessibilityIdentity>,
     bounds: Rect,
     restore_focus: Option<FocusTarget>,
 }
@@ -760,7 +761,10 @@ impl EventDispatcher {
             .focus_scopes
             .iter()
             .zip(&scope_entries)
-            .take_while(|(active, (_, bounds))| active.bounds == *bounds)
+            .take_while(|(active, (index, bounds))| {
+                let identity = nodes[*index].identity;
+                active.identity == identity && (identity.is_some() || active.bounds == *bounds)
+            })
             .count();
         let scope_changed = common_scope_count != self.focus_scopes.len()
             || common_scope_count != scope_entries.len();
@@ -776,6 +780,7 @@ impl EventDispatcher {
                 .find(|(_, node)| node.focusable && node.enabled)
                 .map(FocusTarget::from);
             self.focus_scopes.push(FocusScopeState {
+                identity: nodes[*scope_index].identity,
                 bounds: *bounds,
                 restore_focus: self.focused,
             });
@@ -1997,6 +2002,30 @@ mod unfocused_state_tests {
         assert_eq!(d.focused.map(|target| target.bounds), Some(control));
         assert!(state.is_focused());
     }
+    #[test]
+    fn replacing_a_dialog_page_at_the_same_bounds_focuses_its_first_control() {
+        let bounds = Rect::new(0., 0., 500., 400.);
+        let mut page = AccessibilityNode::new(AccessibilityRole::Dialog, bounds);
+        page.focus_scope = true;
+        page.identity = Some(Default::default());
+        let mut doc = AccessibilityNode::new(AccessibilityRole::TextField, bounds);
+        doc.focusable = true;
+        doc.identity = Some(Default::default());
+        let mut next = AccessibilityNode::new(AccessibilityRole::Button, Rect::new(0., 360., 100., 30.));
+        next.focusable = true;
+        next.identity = Some(Default::default());
+        let mut d = EventDispatcher::new();
+        d.window_focused = true;
+        d.set_accessibility_nodes(&[page.clone(), doc.clone(), next.clone()]);
+        d.focused = Some(FocusTarget::from((2, &next)));
+        page.bounds.size.height += 10.;
+        d.set_accessibility_nodes(&[page.clone(), doc.clone(), next.clone()]);
+        assert_eq!(d.focused.unwrap().identity, next.identity);
+        page.identity = Some(Default::default());
+        d.set_accessibility_nodes(&[page, doc.clone(), next]);
+        assert_eq!(d.focused.unwrap().identity, doc.identity);
+    }
+
     #[test]
     fn disappearing_control_and_modal_restore_do_not_focus_an_unrelated_control() {
         let a = Rect::new(0., 0., 100., 30.);

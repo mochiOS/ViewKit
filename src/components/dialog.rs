@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::accessibility::{AccessibilityNode, AccessibilityRole};
+use crate::accessibility::{AccessibilityIdentity, AccessibilityNode, AccessibilityRole};
 use crate::draw_command::DrawCommand;
 use crate::event::{EventContext, EventResult, ViewEvent};
 use crate::geometry::{Rect, Size};
@@ -14,6 +14,7 @@ use super::{BorderStyle, Rectangle, RectangleColor};
 pub struct Dialog<Content = EmptyView> {
     content: Content,
     accessibility_label: Option<String>,
+    scope_identity: Option<AccessibilityIdentity>,
     focus_scope: bool,
     use_window_surface: bool,
     on_dismiss: Option<Rc<RefCell<Box<dyn FnMut()>>>>,
@@ -24,6 +25,7 @@ impl Dialog<EmptyView> {
         Self {
             content: EmptyView,
             accessibility_label: None,
+            scope_identity: None,
             focus_scope: true,
             use_window_surface: false,
             on_dismiss: None,
@@ -42,6 +44,7 @@ impl<Content> Dialog<Content> {
         Dialog {
             content,
             accessibility_label: self.accessibility_label,
+            scope_identity: self.scope_identity,
             focus_scope: self.focus_scope,
             use_window_surface: self.use_window_surface,
             on_dismiss: self.on_dismiss,
@@ -57,6 +60,12 @@ impl<Content> Dialog<Content> {
     /// focus, accessibility and dismissal behavior.
     pub fn in_window(mut self) -> Self {
         self.use_window_surface = true;
+        self
+    }
+
+    /// Keep this identity across redraws and change it when replacing a dialog page.
+    pub fn scope_identity(mut self, identity: AccessibilityIdentity) -> Self {
+        self.scope_identity = Some(identity);
         self
     }
 
@@ -90,6 +99,7 @@ impl<Content: View> View for Dialog<Content> {
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
         let mut node = AccessibilityNode::new(AccessibilityRole::Dialog, bounds);
         node.label = self.accessibility_label.clone();
+        node.identity = self.scope_identity;
         node.focus_scope = self.focus_scope;
         context.record_accessibility(node);
         if !self.use_window_surface && !context.is_window_content(bounds) {

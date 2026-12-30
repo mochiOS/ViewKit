@@ -767,6 +767,12 @@ impl TextEditor {
             * context.text_measurer.font_scale()
     }
 
+    fn wrap_width(&self, content: Rect, tokens: ScrollBarTokens) -> Option<f32> {
+        self.line_wrap.then(|| {
+            (content.size.width - super::Scroll::vertical_scrollbar_space(tokens)).max(1.0)
+        })
+    }
+
     fn content_bounds(bounds: Rect, padding: f32) -> Rect {
         Rect::new(
             bounds.origin.x + padding,
@@ -810,7 +816,7 @@ impl TextEditor {
             &mut inner,
             self.monospaced,
             line_height,
-            self.line_wrap.then_some(content.size.width),
+            self.wrap_width(content, context.theme.scrollbar),
             |line| {
                 self.text(line)
                     .measure_unbounded_with_typography(context.text_measurer, context.typography)
@@ -969,14 +975,18 @@ impl TextEditor {
             &mut inner,
             self.monospaced,
             line_height,
-            self.line_wrap.then_some(content.size.width),
+            self.wrap_width(content, context.theme.scrollbar),
             |line| {
                 self.text(line)
                     .measure_unbounded_with_typography(context.text_measurer, context.typography)
                     .width
             },
         );
-        let width = inner.cached_max_width + context.theme.text_field.caret_width;
+        let width = if self.line_wrap {
+            content.size.width
+        } else {
+            inner.cached_max_width + context.theme.text_field.caret_width
+        };
         let line_count = inner.cached_line_ranges.len();
         Size::new(width, line_count as f32 * line_height)
     }
@@ -1117,14 +1127,18 @@ impl View for TextEditor {
             &mut inner,
             self.monospaced,
             line_height,
-            self.line_wrap.then_some(content.size.width),
+            self.wrap_width(content, context.theme.scrollbar),
             |line| {
                 self.text(line)
                     .measure_unbounded_with_typography(context.text_measurer, context.typography)
                     .width
             },
         );
-        let content_width = inner.cached_max_width + context.theme.text_field.caret_width;
+        let content_width = if self.line_wrap {
+            content.size.width
+        } else {
+            inner.cached_max_width + context.theme.text_field.caret_width
+        };
         let content_height = inner.cached_line_ranges.len() as f32 * line_height;
         let maximum_x = if self.line_wrap {
             0.0
@@ -1251,7 +1265,11 @@ impl View for TextEditor {
             .shadow(ShadowStyle::None)
             .border(if self.bordered {
                 BorderStyle::custom(
-                    context.theme.text_field.border,
+                    if focused && context.window_active() {
+                        context.theme.text_field.focused_border
+                    } else {
+                        context.theme.text_field.border
+                    },
                     context.theme.text_field.stroke_width,
                 )
             } else {
@@ -1559,10 +1577,37 @@ impl View for TextEditor {
         }
 
         if self.read_only && self.interaction.is_focused() {
+            // A read-only view has no visible caret. Navigate the viewport itself,
+            // preserving one line of context and leaving Shift selection intact.
+            if let ViewEvent::KeyPressed { key, modifiers } = event
+                && modifiers.bits() == 0
+                && matches!(key, Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown)
+            {
+                let line = self.event_line_height(context).max(1.0);
+                let height = Self::content_bounds(bounds, self.padding(context.theme)).size.height;
+                let page = ((height / line).floor() - 1.0).max(1.0) * line;
+                let delta = match key {
+                    Key::ArrowUp => -line,
+                    Key::ArrowDown => line,
+                    Key::PageUp => -page,
+                    _ => page,
+                };
+                let maximum = (self.event_document_size(bounds, context).height - height).max(0.0);
+                let mut inner = self.interaction.inner.borrow_mut();
+                inner.scroll_y = (inner.scroll_y + delta).clamp(0.0, maximum);
+                inner.reveal_caret = false;
+                if self.follow_tail {
+                    inner.tail_attached = inner.scroll_y >= maximum - 1.0;
+                }
+                context.request_redraw_in(bounds);
+                return EventResult::Consumed;
+            }
             let edits = match event {
                 ViewEvent::TextInput { .. } | ViewEvent::Backspace | ViewEvent::Delete => true,
                 ViewEvent::KeyPressed { key, modifiers } => match key {
-                    Key::Enter | Key::Tab | Key::Space | Key::CapsLock => true,
+                    // Read-only documents leave Tab and Shift+Tab to the focus dispatcher.
+                    Key::Tab => return EventResult::Ignored,
+                    Key::Enter | Key::Space | Key::CapsLock => true,
                     Key::Character(value) => {
                         !modifiers.shortcut()
                             || matches!(value, 'x' | 'X' | 'v' | 'V' | 'z' | 'Z' | 'y' | 'Y')
@@ -2747,6 +2792,25 @@ mod tests {
     use crate::typography::{TextMeasurer, Typography};
 
     #[test]
+    fn read_only_pages_overlap_and_respect_padding() {
+        let state = TextEditorInteractionState::new();
+        state.set_value("line\n".repeat(32));
+        state.inner.borrow_mut().focused = true;
+        let editor = TextEditor::with_interaction(state.clone()).read_only(true).content_padding(12.);
+        let theme = Theme::LIGHT;
+        let typography = Typography::DEFAULT;
+        let mut measure = TextMeasurer::new();
+        let mut context = EventContext::new(&theme, &typography, &mut measure);
+        let line = editor.event_line_height(&context);
+        let bounds = Rect::new(0., 0., 400., 24. + 5.5 * line);
+        for (key, rows) in [(Key::PageDown, 4.), (Key::PageUp, 0.), (Key::ArrowUp, 0.)] {
+            let event = ViewEvent::KeyPressed { key, modifiers: Default::default() };
+            assert!(editor.handle_event(bounds, &event, &mut context).is_consumed());
+            assert_eq!(state.scroll_offset().y, rows * line);
+        }
+    }
+
+    #[test]
     fn read_only_blocks_input_and_edit_commands_but_keeps_selection() {
         let state = TextEditorInteractionState::new();
         state.set_value("one two");
@@ -2759,6 +2823,13 @@ mod tests {
         let bounds = Rect::new(0., 0., 400., 200.);
         editor.handle_event(bounds, &ViewEvent::SelectAll, &mut context);
         assert_eq!(selection_range(&state.inner.borrow()), Some(0..7));
+        let tab = ViewEvent::KeyPressed {
+            key: Key::Tab,
+            modifiers: Default::default(),
+        };
+        assert!(!editor.handle_event(bounds, &tab, &mut context).is_consumed());
+        assert_eq!(state.value(), "one two");
+        assert_eq!(state.selection(), 0..7);
         for event in [
             ViewEvent::TextInput {
                 text: "changed".into(),
